@@ -1,12 +1,17 @@
+import { isFeishuDocument } from "./feishu-document-url";
+import { clipMemoTitle } from "./clip-title";
+import { articlePlatform, substackPaywall } from "./article-platform";
+import { configurePlatformImageRequests, isPlatformImageUrl } from "./platform-image-requests";
 import {
   clipNotebookId,
   edgeEverFormRequest,
   edgeEverRequest,
-  getInstanceOrigin,
+  getInstancePermissionPattern,
   getSettings,
   listNotebooks,
   uploadMemoImage,
   type ExtensionSettings,
+  type SavedClip,
 } from "./extension";
 import {
   filenameForImage,
@@ -42,6 +47,7 @@ import {
 } from "./github-repo";
 import {
   selectionNoteMarkdown,
+  selectionTextMarkdown,
   selectionNoteTitle,
 } from "./selection-clip";
 import {
@@ -89,13 +95,34 @@ import {
 import type { OutlineAttempt, VideoNoteToast } from "./video/types";
 import { youtubeCaptureFromRead, youtubeTargetFromUrl } from "./video/youtube";
 import { t } from "./i18n";
+import { ClipperError, clipperErrorMessage, needsClipperSettings } from "./clipper-errors";
+import { readXiaoyuzhouStateInPage } from "./xiaoyuzhou-clip";
+import { jikeLoginPost } from "./jike-clip";
+import { readJikeWebStateInPage } from "./jike-web-state";
+import { readWechatPictureStateInPage } from "./wechat-picture-state";
+import { bossLoginRequired } from "./boss-clip";
+import {
+  isPlatformClip,
+  markdownText,
+  markdownUrl,
+  PLATFORM_MENUS,
+  platformTarget,
+  socialPlatform,
+  publishedTimeText,
+  clipDateTimeText,
+  type PlatformTarget,
+  type PublishedTime,
+} from "./platform-clip";
 
 type CapturedPage = {
   title: string;
   url: string;
   markdown: string;
   plainText?: string;
-  kind?: "page" | "selection";
+  kind?: "page" | "selection" | "region";
+  platform?: "medium" | "substack" | "discourse";
+  author?: string;
+  publishedAt?: PublishedTime;
 };
 
 type PendingImageSave = {
@@ -156,8 +183,12 @@ const REDDIT_DOCUMENT_PATTERNS = [
 ];
 
 const toMarkdown = (page: CapturedPage) => {
-  const capturedAt = new Date().toISOString();
-  return `# ${page.title.replace(/\n/g, " ")}\n\n${t("sourceLabel")}: [${page.url}](${page.url})\n\n${t("capturedAtLabel")}: ${capturedAt}\n\n---\n\n${page.markdown}`;
+  const capturedAt = clipDateTimeText(new Date().toISOString());
+  const metadata=page.platform ? [
+    page.author ? `${t("platformAuthorLabel")}: ${markdownText(page.author)}` : "",
+    page.publishedAt ? `${t("platformPublishedAtLabel")}: ${markdownText(publishedTimeText(page.publishedAt,t("platformRelativeTimeLabel")))}` : "",
+  ].filter(Boolean).map(value=>`${value}\n\n`).join("") : "";
+  return `# ${markdownText(page.title)}\n\n${t("sourceLabel")}: [${markdownText(page.url)}](${markdownUrl(page.url)})\n\n${metadata}${t("capturedAtLabel")}: ${capturedAt}\n\n---\n\n${page.markdown}`;
 };
 
 const compactError = (error: unknown) => {
@@ -177,6 +208,8 @@ const describeCaptureError = (error: unknown) => {
 };
 
 const describeSaveError = (error: unknown) => {
+  const known = clipperErrorMessage(error);
+  if (known) return known;
   const message = compactError(error);
   if (/write:resources/i.test(message)) {
     return t("imageResourceScopeRequired");
@@ -190,29 +223,43 @@ const describeSaveError = (error: unknown) => {
 const notebookForClip = async (settings: ExtensionSettings) => {
   const notebooks = await listNotebooks(settings);
   const notebookId = clipNotebookId(settings.notebookId, notebooks.notebooks);
-  if (!notebookId) throw new Error(t("noAvailableNotebooks"));
+  if (!notebookId) throw new ClipperError("noAvailableNotebooks");
   return notebookId;
 };
 
-const createMemo = async (settings: ExtensionSettings, page: CapturedPage, tabId: number | null) => {
+const clipImageFeedback = (images: { embedded: number; total: number }) =>
+  images.embedded < images.total ? t("platformImagesPartial")
+    : images.total > 0 ? t("platformSavedWithImages") : t("savedToEdgeEver");
+
+const savedClip = (settings: ExtensionSettings, memoId: string | undefined, notebookId: string, tags = ["web-clip"]): SavedClip | undefined =>
+  memoId ? { memoId, notebookId, tags, instanceUrl: settings.instanceUrl } : undefined;
+
+const createMemo = async (settings: ExtensionSettings, page: CapturedPage, tabId: number | null, expectedUrl?: string) => {
   const contentMarkdown = toMarkdown(page);
+  const tags = page.platform ? ["web-clip", page.platform] : ["web-clip"];
+  const notebookId = await notebookForClip(settings);
+  if (expectedUrl && (tabId === null || (await chrome.tabs.get(tabId)).url !== expectedUrl)) {
+    throw new Error(t("platformPageChanged"));
+  }
   const created = await edgeEverRequest<{ memo?: CreatedClipMemo }>(settings, "/api/v1/memos", {
     method: "POST",
     body: JSON.stringify({
-      notebookId: await notebookForClip(settings),
-      title: page.title,
+      notebookId,
+      title: clipMemoTitle(page.title, page.url),
       contentMarkdown,
-      tags: ["web-clip"],
+      tags,
     }),
   });
-  await embedClipImages(settings, created.memo, contentMarkdown, page.url, tabId, null);
+  const images = await embedClipImages(settings, created.memo, contentMarkdown, page.url, tabId, null);
+  return { ...images, clip: savedClip(settings, created.memo?.id, notebookId, tags) };
 };
 
 const createGithubRepoMemo = async (settings: ExtensionSettings, facts: GithubRepoFacts) => {
-  await edgeEverRequest(settings, "/api/v1/memos", {
+  const notebookId = await notebookForClip(settings);
+  const created = await edgeEverRequest<{ memo: CreatedClipMemo }>(settings, "/api/v1/memos", {
     method: "POST",
     body: JSON.stringify({
-      notebookId: await notebookForClip(settings),
+      notebookId,
       title: githubRepoNoteTitle(facts.owner, facts.name),
       contentMarkdown: githubRepoNoteMarkdown({
         canonicalUrl: facts.canonicalUrl,
@@ -221,7 +268,7 @@ const createGithubRepoMemo = async (settings: ExtensionSettings, facts: GithubRe
         language: facts.language,
         license: facts.license,
         topics: facts.topics,
-        capturedAt: new Date().toISOString(),
+        capturedAt: clipDateTimeText(new Date().toISOString()),
         sourceLabel: t("sourceLabel"),
         capturedAtLabel: t("capturedAtLabel"),
         homepageLabel: t("githubRepoHomepageLabel"),
@@ -232,13 +279,14 @@ const createGithubRepoMemo = async (settings: ExtensionSettings, facts: GithubRe
       tags: ["web-clip"],
     }),
   });
+  return savedClip(settings, created.memo?.id, notebookId);
 };
 
 const imageNoteClient = (settings: ExtensionSettings): ImageNoteClient => ({
   listNotebooks: () => listNotebooks(settings),
   createMemo: (body) => edgeEverRequest(settings, "/api/v1/memos", {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, title: clipMemoTitle(body.title) }),
   }),
   uploadImage: async (memoId, file, signal) => {
     const uploaded = await uploadMemoImage(settings, memoId, file, signal);
@@ -247,7 +295,7 @@ const imageNoteClient = (settings: ExtensionSettings): ImageNoteClient => ({
   createEditSession: (memoId) => edgeEverRequest(
     settings,
     `/api/v1/memos/${encodeURIComponent(memoId)}/edit-sessions`,
-    { method: "POST", body: JSON.stringify({}) },
+    { method: "POST" },
   ),
   saveMemo: (memoId, body) => edgeEverRequest(
     settings,
@@ -264,7 +312,7 @@ const imageNoteClient = (settings: ExtensionSettings): ImageNoteClient => ({
     new Uint8Array(buffer).set(body.bytes);
     const form = new FormData();
     form.append("notebookId", body.notebookId);
-    form.append("title", body.title);
+    form.append("title", clipMemoTitle(body.title));
     form.append("contentMarkdown", body.contentMarkdown);
     form.append("tags", JSON.stringify(body.tags));
     form.append("file", new File([buffer], body.filename, { type: body.mimeType }));
@@ -281,7 +329,7 @@ const imageNoteClient = (settings: ExtensionSettings): ImageNoteClient => ({
 const scriptTarget = (tabId: number, frameId: number | null) =>
   typeof frameId === "number" ? { tabId, frameIds: [frameId] } : { tabId };
 
-const injectImageHelper = async (tabId: number, frameId: number | null, payload: unknown) => {
+const injectImageHelper = async (tabId: number, frameId: number | null, payload: { action: string; [key: string]: unknown }) => {
   const target = scriptTarget(tabId, frameId);
   await chrome.scripting.executeScript({
     target,
@@ -292,7 +340,7 @@ const injectImageHelper = async (tabId: number, frameId: number | null, payload:
   });
   await chrome.scripting.executeScript({
     target,
-    files: ["assets/capture-image.js"],
+    files: [payload.action === "toast" ? "assets/clip-feedback.js" : "assets/capture-image.js"],
   });
 };
 
@@ -300,17 +348,18 @@ const showFeedback = async (
   tabId: number | null,
   frameId: number | null,
   message: string,
-  kind: "success" | "error",
+  kind: "normal" | "success" | "error",
+  clip?: SavedClip,
 ) => {
   if (tabId) {
     try {
-      await injectImageHelper(tabId, frameId, { action: "toast", message, kind });
+      await injectImageHelper(tabId, frameId, { action: "toast", message, kind, clip, closeLabel: t("closeNotification"), regionLabel: t("clipNotifications") });
       return;
     } catch {
       // Restricted pages cannot host the toast. The toolbar badge still reports the result.
     }
   }
-  await chrome.action.setBadgeBackgroundColor({ color: kind === "error" ? "#b91c1c" : "#0f766e" });
+  await chrome.action.setBadgeBackgroundColor({ color: kind === "error" ? "#b91c1c" : "#171717" });
   await chrome.action.setBadgeText({ text: kind === "error" ? "!" : "✓" });
   setTimeout(() => {
     void chrome.action.setBadgeText({ text: "" });
@@ -326,10 +375,7 @@ const imageFailureMessage = (reason: StoredImageFailure["error"]) => {
 const describeImageError = (error: unknown) => {
   const message = error instanceof Error ? error.message : "";
   if (
-    message === t("instancePermissionRequired")
-    || message === t("completePluginConfiguration")
-    || message === t("noAvailableNotebooks")
-    || message === t("imageTooLarge")
+    message === t("imageTooLarge")
     || message === t("imageUnsupportedType")
     || message === t("imageUnreadable")
   ) {
@@ -341,10 +387,10 @@ const describeImageError = (error: unknown) => {
 const ensureClipperReady = async () => {
   const settings = await getSettings();
   if (!settings.instanceUrl || !settings.token) {
-    throw new Error(t("completePluginConfiguration"));
+    throw new ClipperError("completePluginConfiguration");
   }
-  const granted = await chrome.permissions.contains({ origins: [`${getInstanceOrigin(settings.instanceUrl)}/*`] });
-  if (!granted) throw new Error(t("instancePermissionRequired"));
+  const granted = await chrome.permissions.contains({ origins: [getInstancePermissionPattern(settings.instanceUrl)] });
+  if (!granted) throw new ClipperError("instancePermissionRequired");
   return settings;
 };
 
@@ -354,24 +400,26 @@ const persistImage = async (
   context: { srcUrl: string; pageUrl: string; pageTitle: string; alt: string },
 ) => {
   try {
-    await saveCapturedImageNote(imageNoteClient(settings), {
-      notebookId: await notebookForClip(settings),
+    const notebookId = await notebookForClip(settings);
+    const { memoId } = await saveCapturedImageNote(imageNoteClient(settings), {
+      notebookId,
       title: noteTitleForImage(context.pageTitle, context.alt, t("imageNoteFallbackTitle")),
       alt: context.alt,
       filename: filenameForImage(context.srcUrl, image.mimeType),
       mimeType: image.mimeType,
       bytes: image.bytes,
       pageUrl: context.pageUrl,
-      capturedAt: new Date().toISOString(),
+      capturedAt: clipDateTimeText(new Date().toISOString()),
       sourceLabel: t("sourceLabel"),
       capturedAtLabel: t("capturedAtLabel"),
       googleSearchLabel: t("googleSearchLabel"),
       keywordLabel: t("searchKeywordLabel"),
       altFallback: t("imageAltFallback"),
     });
+    return savedClip(settings, memoId, notebookId);
   } catch (error) {
     if (error instanceof Error && error.message === "no-notebook") {
-      throw new Error(t("noAvailableNotebooks"));
+      throw new ClipperError("noAvailableNotebooks");
     }
     throw error;
   }
@@ -388,6 +436,7 @@ const requestSignal = (timeoutMs: number, signal?: AbortSignal) => {
   return controller.signal;
 };
 
+let platformImageRulesReady: Promise<void> | undefined;
 const downloadImage = async (
   urls: string[],
   { maxBytes = MAX_IMAGE_BYTES, timeoutMs = 15000, signal }: { maxBytes?: number; timeoutMs?: number; signal?: AbortSignal } = {},
@@ -396,6 +445,10 @@ const downloadImage = async (
   let matchError: StoredImageFailure["error"] | "" = "";
   for (const url of urls) {
     if (!/^https?:/i.test(url)) continue;
+    if (isPlatformImageUrl(url)) {
+      platformImageRulesReady ??= configurePlatformImageRequests().catch(() => undefined);
+      await platformImageRulesReady;
+    }
     for (const credentials of ["omit", "include"] as const) {
       if (signal?.aborted) return { error: "unreadable" };
       try {
@@ -420,10 +473,12 @@ const downloadImage = async (
 
 type CreatedClipMemo = { id?: string; revision?: number; contentHash?: string };
 
-const downloadPageImage = (tabId: number | null, frameId: number | null): PageImageDownload =>
+const downloadPageImage = (tabId: number | null, frameId: number | null, pageUrl: string): PageImageDownload =>
   async (image, { maxBytes, timeoutMs, signal }) => {
-    const file = await downloadImage([image.url], { maxBytes, timeoutMs, signal });
-    if (!("error" in file)) return file;
+    if (!isFeishuDocument(pageUrl)) {
+      const file = await downloadImage([image.url], { maxBytes, timeoutMs, signal });
+      if (!("error" in file)) return file;
+    }
     if (tabId === null || signal.aborted) return null;
     try {
       const [injection] = await chrome.scripting.executeScript({
@@ -451,20 +506,23 @@ const embedClipImages = async (
   tabId: number | null,
   frameId: number | null,
 ) => {
-  if (!memo?.id || typeof memo.revision !== "number" || typeof memo.contentHash !== "string") return;
-  const images = pageImageRefs(markdown, pageUrl);
-  if (images.length === 0) return;
+  // Count all remote images, including those beyond the transfer cap. The new
+  // platform path uses this result to report partial archival honestly.
+  const images = pageImageRefs(markdown, pageUrl, Number.POSITIVE_INFINITY);
+  const unchanged = { embedded: 0, total: images.length };
+  if (!memo?.id || typeof memo.revision !== "number" || typeof memo.contentHash !== "string" || images.length === 0) return unchanged;
   try {
-    await embedPageImages(imageNoteClient(settings), {
+    return await embedPageImages(imageNoteClient(settings), {
       memoId: memo.id,
       markdown,
       created: { revision: memo.revision, contentHash: memo.contentHash },
       images,
-      download: downloadPageImage(tabId, frameId),
+      download: downloadPageImage(tabId, frameId, pageUrl),
     });
   } catch {
     // The note is already saved; reporting a failure here would invite a
     // duplicate save. Its images keep their remote addresses.
+    return unchanged;
   }
 };
 
@@ -540,10 +598,14 @@ const openZhihuPermissionWindow = async (tabId: number | null) => {
   await focusExtensionWindow("zhihu-save.html", ZHIHU_WINDOW_KEY, 560);
 };
 
-let pendingCapture: ((page: CapturedPage) => void) | null = null;
+let pendingCapture: { requestId: string; resolve: (page: unknown) => void } | null = null;
 const pendingImageReads = new Map<string, (result: unknown) => void>();
 const pendingTweetReads = new Map<string, (result: unknown) => void>();
 const pendingGithubReads = new Map<string, (result: unknown) => void>();
+const pendingPlatformReads = new Map<string, {
+  tabId: number;
+  resolve: (result: unknown) => void;
+}>();
 const pendingXhsReads = new Map<string, (result: unknown) => void>();
 const pendingZhihuReads = new Map<string, (result: unknown) => void>();
 const pendingRedditReads = new Map<string, (result: unknown) => void>();
@@ -582,12 +644,14 @@ const readImageFromPage = async (tabId: number, frameId: number | null, urls: st
   return isPageImageRead(result) ? result : { ok: false as const, reason: "unreadable" as const };
 };
 
-const reportImageFailure = async (tabId: number | null, frameId: number | null, error: unknown) => {
-  const message = describeImageError(error);
-  if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-    await chrome.runtime.openOptionsPage();
-  }
-  await showFeedback(tabId, frameId, message, "error");
+const reportClipFailure = async (
+  tabId: number | null,
+  frameId: number | null,
+  error: unknown,
+  describeError: (error: unknown) => string,
+) => {
+  if (needsClipperSettings(error)) await chrome.runtime.openOptionsPage();
+  await showFeedback(tabId, frameId, clipperErrorMessage(error) ?? describeError(error), "error");
 };
 
 const saveDownloadedImage = async (
@@ -597,14 +661,14 @@ const saveDownloadedImage = async (
   const settings = await ensureClipperReady();
   const downloaded = await downloadImage(pending.urls);
   if ("error" in downloaded) throw new Error(imageFailureMessage(downloaded.error));
-  await persistImage(settings, downloaded, {
+  const clip = await persistImage(settings, downloaded, {
     srcUrl: pending.srcUrl,
     pageUrl: pending.pageUrl,
     pageTitle: pending.pageTitle,
     alt,
   });
   await chrome.storage.session.remove(PENDING_IMAGE_SAVE_KEY);
-  await showFeedback(pending.tabId, pending.frameId, t("imageSaved"), "success");
+  await showFeedback(pending.tabId, pending.frameId, t("imageSaved"), "success", clip);
 };
 
 const saveImageFromMenu = async (
@@ -619,13 +683,13 @@ const saveImageFromMenu = async (
   try {
     await ensureClipperReady();
     if (!srcUrl) throw new Error(t("imageUnreadable"));
-    await showFeedback(tabId, frameId, t("savingImage"), "success");
+    await showFeedback(tabId, frameId, t("savingImage"), "normal");
     const inlineImage = imageFromDataUrl(srcUrl);
     if (inlineImage && !("error" in inlineImage)) {
       const settings = await ensureClipperReady();
-      await persistImage(settings, inlineImage, { srcUrl, pageUrl, pageTitle, alt: "" });
+      const clip = await persistImage(settings, inlineImage, { srcUrl, pageUrl, pageTitle, alt: "" });
       await chrome.storage.session.remove(PENDING_IMAGE_SAVE_KEY);
-      await showFeedback(tabId, frameId, t("imageSaved"), "success");
+      await showFeedback(tabId, frameId, t("imageSaved"), "success", clip);
       return;
     }
     if (inlineImage && "error" in inlineImage) throw new Error(imageFailureMessage(inlineImage.error));
@@ -642,9 +706,9 @@ const saveImageFromMenu = async (
       const image = imageFromBase64(pageRead.base64, pageRead.mimeType, pageRead.byteSize);
       if ("error" in image) throw new Error(imageFailureMessage(image.error));
       const settings = await ensureClipperReady();
-      await persistImage(settings, image, { srcUrl, pageUrl, pageTitle, alt: pageRead.alt });
+      const clip = await persistImage(settings, image, { srcUrl, pageUrl, pageTitle, alt: pageRead.alt });
       await chrome.storage.session.remove(PENDING_IMAGE_SAVE_KEY);
-      await showFeedback(tabId, frameId, t("imageSaved"), "success");
+      await showFeedback(tabId, frameId, t("imageSaved"), "success", clip);
       return;
     }
     if (pageRead && !pageRead.ok && (pageRead.reason === "too-large" || pageRead.reason === "unsupported")) {
@@ -667,9 +731,9 @@ const saveImageFromMenu = async (
       originPattern,
       host,
     });
-    await showFeedback(tabId, frameId, t("imagePermissionToast"), "success");
+    await showFeedback(tabId, frameId, t("imagePermissionToast"), "normal");
   } catch (error) {
-    await reportImageFailure(tabId, frameId, error);
+    await reportClipFailure(tabId, frameId, error, describeImageError);
   }
 };
 
@@ -762,15 +826,15 @@ const saveTweetFromMenu = async (
     const statusId = statusIdFromPageUrl(pageUrl);
     if (!statusId && !await hasTweetSitePermission(pageUrl)) {
       await openTweetPermissionWindow(tabId);
-      await showFeedback(tabId, frameId, t("tweetPermissionToast"), "success");
+      await showFeedback(tabId, frameId, t("tweetPermissionToast"), "normal");
       return;
     }
 
-    await showFeedback(tabId, frameId, t("savingTweet"), "success");
+    await showFeedback(tabId, frameId, t("savingTweet"), "normal");
     const tweet = await readTweetFromPage(tabId, frameId, statusId);
     if (!tweet.ok && tweet.reason === "needs-listener") {
       await injectTweetTarget(tabId);
-      await showFeedback(tabId, frameId, t("tweetRightClickAgain"), "success");
+      await showFeedback(tabId, frameId, t("tweetRightClickAgain"), "normal");
       return;
     }
     if (!tweet.ok) throw new Error(t("tweetNotFound"));
@@ -780,8 +844,9 @@ const saveTweetFromMenu = async (
       const stored = await readTweetImage(tabId, frameId, image.url, image.alt);
       if (stored) images.push(stored);
     }
-    await saveCapturedTweetNote(imageNoteClient(settings), {
-      notebookId: await notebookForClip(settings),
+    const notebookId = await notebookForClip(settings);
+    const { memoId } = await saveCapturedTweetNote(imageNoteClient(settings), {
+      notebookId,
       title: tweetNoteTitle({ ...tweet, fallback: t("tweetNoteFallbackTitle") }),
       displayName: tweet.displayName,
       handle: tweet.handle,
@@ -792,19 +857,15 @@ const saveTweetFromMenu = async (
       datetime: tweet.datetime,
       statusUrl: tweet.statusUrl || canonicalStatusUrl(pageUrl) || pageUrl,
       images,
-      capturedAt: new Date().toISOString(),
+      capturedAt: clipDateTimeText(new Date().toISOString()),
       sourceLabel: t("sourceLabel"),
       capturedAtLabel: t("capturedAtLabel"),
       timeLabel: t("tweetTimeLabel"),
       altFallback: t("imageAltFallback"),
     });
-    await showFeedback(tabId, frameId, t("tweetSaved"), "success");
+    await showFeedback(tabId, frameId, t("tweetSaved"), "success", savedClip(settings, memoId, notebookId));
   } catch (error) {
-    const message = describeTweetError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    await showFeedback(tabId, frameId, message, "error");
+    await reportClipFailure(tabId, frameId, error, describeTweetError);
   }
 };
 
@@ -883,15 +944,15 @@ const saveXhsFromMenu = async (
     const noteId = noteIdFromPageUrl(pageUrl);
     if (!noteId && !await hasTweetSitePermission(pageUrl)) {
       await openXhsPermissionWindow(tabId);
-      await showFeedback(tabId, frameId, t("xhsPermissionToast"), "success");
+      await showFeedback(tabId, frameId, t("xhsPermissionToast"), "normal");
       return;
     }
 
-    await showFeedback(tabId, frameId, t("savingXhs"), "success");
+    await showFeedback(tabId, frameId, t("savingXhs"), "normal");
     const page = await readXhsStateFromPage(tabId, frameId) ?? await readXhsFromPage(tabId, frameId);
     if (!page.ok && page.reason === "needs-listener") {
       await injectXhsTarget(tabId);
-      await showFeedback(tabId, frameId, t("xhsRightClickAgain"), "success");
+      await showFeedback(tabId, frameId, t("xhsRightClickAgain"), "normal");
       return;
     }
     if (!page.ok && page.reason === "needs-open") throw new Error(t("xhsNeedsOpen"));
@@ -905,8 +966,9 @@ const saveXhsFromMenu = async (
       const stored = await readTweetImage(tabId, frameId, url, alt);
       if (stored) images.push(stored);
     }
-    await saveCapturedXhsNote(imageNoteClient(settings), {
-      notebookId: await notebookForClip(settings),
+    const notebookId = await notebookForClip(settings);
+    const { memoId } = await saveCapturedXhsNote(imageNoteClient(settings), {
+      notebookId,
       title: xhsNoteTitle({ ...note, fallback: t("xhsNoteFallbackTitle") }),
       nickname: note.nickname,
       noteTitle: note.title,
@@ -915,20 +977,16 @@ const saveXhsFromMenu = async (
       location: note.location,
       noteUrl: note.noteUrl,
       images,
-      capturedAt: new Date().toISOString(),
+      capturedAt: clipDateTimeText(new Date().toISOString()),
       sourceLabel: t("sourceLabel"),
       capturedAtLabel: t("capturedAtLabel"),
       timeLabel: t("tweetTimeLabel"),
       locationLabel: t("xhsLocationLabel"),
       altFallback: t("imageAltFallback"),
     });
-    await showFeedback(tabId, frameId, t("xhsSaved"), "success");
+    await showFeedback(tabId, frameId, t("xhsSaved"), "success", savedClip(settings, memoId, notebookId));
   } catch (error) {
-    const message = describeXhsError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    await showFeedback(tabId, frameId, message, "error");
+    await reportClipFailure(tabId, frameId, error, describeXhsError);
   }
 };
 
@@ -1010,9 +1068,10 @@ const saveLocatedZhihu = async (
     const stored = await readTweetImage(tabId, frameId, image.url, image.alt || note.title || t("imageAltFallback"));
     if (stored) images.push({ ...stored, sourceUrl: image.url });
   }
-  await saveCapturedZhihuNote(imageNoteClient(settings), {
+  const notebookId = await notebookForClip(settings);
+  const { memoId } = await saveCapturedZhihuNote(imageNoteClient(settings), {
     kind: note.kind,
-    notebookId: await notebookForClip(settings),
+    notebookId,
     title: zhihuNoteTitle({
       title: note.title,
       author: note.author,
@@ -1025,7 +1084,7 @@ const saveLocatedZhihu = async (
     noteUrl: note.noteUrl,
     datetime: zhihuTimeIso(note.timeSeconds),
     images,
-    capturedAt: new Date().toISOString(),
+    capturedAt: clipDateTimeText(new Date().toISOString()),
     sourceLabel: t("sourceLabel"),
     capturedAtLabel: t("capturedAtLabel"),
     timeLabel: t("tweetTimeLabel"),
@@ -1035,6 +1094,7 @@ const saveLocatedZhihu = async (
     answerLabel: t("zhihuAnswerLabel"),
     articleBodyLabel: t("zhihuArticleBodyLabel"),
   });
+  return savedClip(settings, memoId, notebookId);
 };
 
 const saveZhihuFromMenu = async (
@@ -1053,7 +1113,7 @@ const saveZhihuFromMenu = async (
       const raw = error instanceof Error ? error.message : String(error);
       if (/cannot access|missing host permission|permission/i.test(raw)) {
         await openZhihuPermissionWindow(tabId);
-        await showFeedback(tabId, frameId, t("zhihuPermissionToast"), "success");
+        await showFeedback(tabId, frameId, t("zhihuPermissionToast"), "normal");
         return;
       }
       throw error;
@@ -1061,23 +1121,19 @@ const saveZhihuFromMenu = async (
     if (!located.ok && located.reason === "needs-listener") {
       try {
         await injectZhihuTarget(tabId);
-        await showFeedback(tabId, frameId, t("zhihuRightClickAgain"), "success");
+        await showFeedback(tabId, frameId, t("zhihuRightClickAgain"), "normal");
       } catch {
         await openZhihuPermissionWindow(tabId);
-        await showFeedback(tabId, frameId, t("zhihuPermissionToast"), "success");
+        await showFeedback(tabId, frameId, t("zhihuPermissionToast"), "normal");
       }
       return;
     }
     if (!located.ok) throw new Error(t("zhihuNotFound"));
-    await showFeedback(tabId, frameId, t("savingZhihu"), "success");
-    await saveLocatedZhihu(settings, tabId, frameId, located);
-    await showFeedback(tabId, frameId, t("zhihuSaved"), "success");
+    await showFeedback(tabId, frameId, t("savingZhihu"), "normal");
+    const clip = await saveLocatedZhihu(settings, tabId, frameId, located);
+    await showFeedback(tabId, frameId, t("zhihuSaved"), "success", clip);
   } catch (error) {
-    const message = describeZhihuError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    await showFeedback(tabId, frameId, message, "error");
+    await reportClipFailure(tabId, frameId, error, describeZhihuError);
   }
 };
 
@@ -1124,40 +1180,37 @@ const saveRedditFromMenu = async (
     const result = await readRedditFromPage(tabId, frameId, info.linkUrl || tab?.url || info.pageUrl || "");
     if (result.ok === false && result.reason === "needs-listener") {
       await chrome.scripting.executeScript({ target: { tabId }, files: ["assets/reddit-target.js"] });
-      await showFeedback(tabId, frameId, t("redditRightClickAgain"), "success");
+      await showFeedback(tabId, frameId, t("redditRightClickAgain"), "normal");
       return;
     }
     const id = typeof result.id === "string" ? result.id : "";
     const post = redditPostFromApi(result.api, id) ?? redditPostFromDom(result.dom, id);
     if (!post) throw new Error(t("redditNotFound"));
-    await showFeedback(tabId, frameId, t("savingReddit"), "success");
+    await showFeedback(tabId, frameId, t("savingReddit"), "normal");
     const images = [];
     for (const image of post.images) {
       const stored = await readTweetImage(tabId, frameId, image.url, image.alt || post.title);
       if (stored) images.push({ ...stored, url: image.url });
     }
-    await saveCapturedRedditPost(imageNoteClient(settings), post, {
-      notebookId: await notebookForClip(settings),
+    const notebookId = await notebookForClip(settings);
+    const { memoId } = await saveCapturedRedditPost(imageNoteClient(settings), post, {
+      notebookId,
       sourceLabel: t("sourceLabel"),
       capturedAtLabel: t("capturedAtLabel"),
       timeLabel: t("tweetTimeLabel"),
       authorLabel: t("redditAuthorLabel"),
       communityLabel: t("redditCommunityLabel"),
       linkLabel: t("redditLinkLabel"),
-      capturedAt: new Date().toISOString(),
+      capturedAt: clipDateTimeText(new Date().toISOString()),
       images,
     });
-    await showFeedback(tabId, frameId, t("redditSaved"), "success");
+    await showFeedback(tabId, frameId, t("redditSaved"), "success", savedClip(settings, memoId, notebookId));
   } catch (error) {
-    const message = error instanceof Error && error.message === t("redditNotFound")
-      ? error.message
-      : error instanceof Error && error.message === "no-notebook"
-        ? t("noAvailableNotebooks")
-        : describeImageError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    await showFeedback(tabId, frameId, message, "error");
+    await reportClipFailure(tabId, frameId, error, (failure) => {
+      if (failure instanceof Error && failure.message === t("redditNotFound")) return failure.message;
+      if (failure instanceof Error && failure.message === "no-notebook") return t("noAvailableNotebooks");
+      return describeImageError(failure);
+    });
   }
 };
 
@@ -1167,6 +1220,7 @@ const isGithubRepoSource = (value: unknown): value is GithubRepoPageSource => {
   const strings = (items: unknown): items is string[] =>
     Array.isArray(items) && items.every((item) => typeof item === "string");
   return typeof record.pageUrl === "string"
+    && (record.repositoryNwo === undefined || typeof record.repositoryNwo === "string")
     && typeof record.openGraphDescription === "string"
     && strings(record.embeddedJsonChunks)
     && typeof record.aboutText === "string"
@@ -1217,10 +1271,7 @@ const readGithubRepoFromPage = async (tabId: number, frameId: number | null) => 
 const describeGithubError = (error: unknown) => {
   const message = error instanceof Error ? error.message : "";
   if (
-    message === t("completePluginConfiguration")
-    || message === t("instancePermissionRequired")
-    || message === t("noAvailableNotebooks")
-    || message === t("githubRepoNotPage")
+    message === t("githubRepoNotPage")
     || message === t("githubRepoUnreadable")
     || message === t("captureTimeout")
     || message === t("pageAccessDenied")
@@ -1251,15 +1302,140 @@ const saveGithubRepoFromMenu = async (
       await showFeedback(tabId, frameId, t("githubRepoUnreadable"), "error");
       return;
     }
-    await showFeedback(tabId, frameId, t("savingGithubRepo"), "success");
-    await createGithubRepoMemo(settings, facts);
-    await showFeedback(tabId, frameId, t("githubRepoSaved"), "success");
+    await showFeedback(tabId, frameId, t("savingGithubRepo"), "normal");
+    const clip = await createGithubRepoMemo(settings, facts);
+    await showFeedback(tabId, frameId, t("githubRepoSaved"), "success", clip);
   } catch (error) {
-    const message = describeGithubError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
+    await reportClipFailure(tabId, frameId, error, describeGithubError);
+  }
+};
+
+const platformReadErrors = {
+  "not-target": "platformNotDetail",
+  unreadable: "platformUnreadable",
+  changed: "platformPageChanged",
+  incomplete: "platformIncomplete",
+} as const;
+
+const describePlatformError = (error: unknown) => {
+  const message = error instanceof Error ? error.message : "";
+  if (Object.values(platformReadErrors).some((key) => message === t(key))) return message;
+  return describeGithubError(error);
+};
+
+const isJikeWebFeed = (url: string) => url.startsWith("https://web.okjike.com/") && !platformTarget(url);
+const usesJikeWebState = (url: string) => isJikeWebFeed(url)
+  || /^https:\/\/web\.okjike\.com\/u\/[^/]+\/post\/[a-f0-9]{24}\/?(?:[?#]|$)/.test(url);
+const readJikeWebState = async (tabId: number, id?: string) => (await chrome.scripting.executeScript({
+  target: { tabId, frameIds: [0] }, world: "MAIN", func: readJikeWebStateInPage, args: id ? [id] : [],
+}))[0]?.result;
+
+const readPlatformFromPage = async (tabId: number, target: PlatformTarget, selectionFirst: boolean, sourceUrl: string, selectionText?: string) => {
+  const requestId = crypto.randomUUID();
+  return new Promise<unknown>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingPlatformReads.delete(requestId);
+      reject(new Error(t("captureTimeout")));
+    }, 10_000);
+    pendingPlatformReads.set(requestId, { tabId, resolve: (result) => {
+      clearTimeout(timeout);
+      pendingPlatformReads.delete(requestId);
+      resolve(result);
+    } });
+    const inject = async () => {
+      const xiaoyuzhouState = target.platform === "xiaoyuzhou"
+        ? (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func: readXiaoyuzhouStateInPage }))[0]?.result
+        : undefined;
+      const jikeState = target.platform === "jike" && usesJikeWebState(sourceUrl) ? await readJikeWebState(tabId,target.id) : undefined;
+      const wechatPictureState = target.platform === "wechat"
+        ? (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func: readWechatPictureStateInPage }))[0]?.result
+        : undefined;
+      await chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: (payload: unknown) => {
+          (globalThis as { __edgeeverPlatformClipPayload?: unknown }).__edgeeverPlatformClipPayload = payload;
+        },
+        args: [{ requestId, url: target.url, sourceUrl, selectionFirst, selectionText, xiaoyuzhouState, jikeState, wechatPictureState }],
+      });
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["assets/capture-platform.js"] });
+    };
+    void inject().catch((error: unknown) => {
+      clearTimeout(timeout);
+      pendingPlatformReads.delete(requestId);
+      reject(new Error(describeCaptureError(error)));
+    });
+  });
+};
+
+const performPlatformSave = async (tabId: number, pageUrl: string, selectionFirst: boolean, selectedUrl = pageUrl, selectionText?: string) => {
+  const target = platformTarget(selectedUrl);
+  if (!target) throw new Error(t("platformNotDetail"));
+  const settings = await ensureClipperReady();
+  const result = await readPlatformFromPage(tabId, target, selectionFirst, pageUrl, selectionText);
+  if (!result || typeof result !== "object") throw new Error(t("platformUnreadable"));
+  const record = result as { ok?: unknown; reason?: unknown; clip?: unknown; selection?: unknown };
+  if (record.ok !== true) {
+    const key = typeof record.reason === "string" && Object.hasOwn(platformReadErrors, record.reason)
+      ? platformReadErrors[record.reason as keyof typeof platformReadErrors] : "platformUnreadable";
+    throw new Error(t(key));
+  }
+  const clip = isPlatformClip(record.clip, target) ? record.clip : null;
+  const selection = selectionFirst && isCapturedPage(record.selection) && record.selection.kind === "selection"
+    && record.selection.url === target.url && record.selection.markdown.trim() ? record.selection : null;
+  if (!clip && !selection) throw new Error(t("platformUnreadable"));
+  const capturedAt = clipDateTimeText(new Date().toISOString());
+  const contentMarkdown = clip ? [
+    `# ${markdownText(clip.title)}`,
+    clip.author ? `${t("platformAuthorLabel")}: ${[clip.author, clip.authorHeadline].filter(Boolean).map(value => markdownText(value!)).join(" · ")}` : "",
+    clip.publishedAt ? `${t("platformPublishedAtLabel")}: ${markdownText(publishedTimeText(clip.publishedAt, t("platformRelativeTimeLabel")))}` : "",
+    `${t("sourceLabel")}: [${markdownText(clip.url)}](${markdownUrl(clip.url)})`,
+    `${t("capturedAtLabel")}: ${capturedAt}`,
+    "---", clip.markdown,
+  ].filter(Boolean).join("\n\n") : toMarkdown(selection!);
+  const notebookId = await notebookForClip(settings);
+  if (target.platform === "jike" && usesJikeWebState(pageUrl) && clip) {
+    const live = await readJikeWebState(tabId,target.id);
+    if (live?.pageUrl !== pageUrl || live.post.id !== target.id) throw new Error(t("platformPageChanged"));
+  }
+  // Notebook lookup and capture can both outlive a navigation. Bind the save
+  // to the detail page the user clicked, not the next active tab or episode.
+  const current = await chrome.tabs.get(tabId);
+  if (current.url !== pageUrl) throw new Error(t("platformPageChanged"));
+  const created = await edgeEverRequest<{ memo?: CreatedClipMemo }>(settings, "/api/v1/memos", {
+    method: "POST",
+    body: JSON.stringify({ notebookId, title: clipMemoTitle(clip?.title || selection!.title, "", 120), contentMarkdown, tags: clip?.tags || ["web-clip"] }),
+  });
+  const images = await embedClipImages(settings, created.memo, contentMarkdown, target.url, tabId, 0);
+  const message = clipImageFeedback(images);
+  return { ok: true, clip: savedClip(settings, created.memo?.id, notebookId, clip?.tags), message: clip?.completeness === "no-shownotes" ? `${message} ${t("platformNoShowNotes")}` : message };
+};
+
+const savePlatformFromMenu = async (info: { pageUrl?: string; frameId?: number }, tab?: { id?: number; url?: string }) => {
+  const tabId = typeof tab?.id === "number" ? tab.id : null;
+  try {
+    if (tabId === null || (info.frameId ?? 0) !== 0) throw new Error(t("platformNotDetail"));
+    const pageUrl = info.pageUrl || tab?.url || "";
+    let selectedUrl = pageUrl;
+    if (socialPlatform(pageUrl)) {
+      if (isJikeWebFeed(pageUrl)) {
+        const state = await readJikeWebState(tabId);
+        if (state?.pageUrl === pageUrl) selectedUrl = `https://m.okjike.com/originalPosts/${state.post.id}`;
+      } else {
+        const located = (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () =>
+          document.querySelector("[data-edgeever-social-target]")?.getAttribute("data-edgeever-social-target") || ""
+        }))[0]?.result;
+        if (typeof located === "string" && platformTarget(located)?.platform === socialPlatform(pageUrl)) selectedUrl = located;
+      }
+      if (!platformTarget(selectedUrl)) {
+        await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:["assets/social-target.js"]});
+        throw new Error(t(socialPlatform(pageUrl) === "douban" ? "doubanSelectComment" : "socialSelectPost"));
+      }
     }
-    await showFeedback(tabId, frameId, message, "error");
+    await showFeedback(tabId, 0, t("savingPlatformClip"), "normal");
+    const result = await enqueueClip(() => performPlatformSave(tabId, pageUrl, false, selectedUrl));
+    await showFeedback(tabId, 0, result.message, "success", result.clip);
+  } catch (error) {
+    await reportClipFailure(tabId, 0, error, describePlatformError);
   }
 };
 
@@ -1268,19 +1444,23 @@ const isCapturedPage = (value: unknown): value is CapturedPage => {
   const record = value as Partial<CapturedPage>;
   return typeof record.title === "string"
     && typeof record.url === "string"
-    && typeof record.markdown === "string";
+    && typeof record.markdown === "string"
+    && (record.platform === undefined || record.platform === "medium" || record.platform === "substack" || record.platform === "discourse")
+    && (record.author === undefined || typeof record.author === "string")
+    && (record.publishedAt === undefined || (!!record.publishedAt && typeof record.publishedAt.value === "string" && ["datetime","date","relative"].includes(record.publishedAt.precision)));
 };
 
-const readCapturedPage = async (tabId: number, frameId: number | null, mode: "page" | "selection") => {
+const readCapturedPage = async (tabId: number, frameId: number | null, mode: "page" | "selection", selectionText?: string, pageUrl = "") => {
+  const requestId = crypto.randomUUID();
   const result = await new Promise<unknown>((resolve, reject) => {
     const timeout = setTimeout(() => {
-      pendingCapture = null;
+      if (pendingCapture?.requestId === requestId) pendingCapture = null;
       reject(new Error(t("captureTimeout")));
-    }, 15_000);
-    pendingCapture = (page) => {
+    }, isFeishuDocument(pageUrl) ? 60_000 : 15_000);
+    pendingCapture = { requestId, resolve: (page) => {
       clearTimeout(timeout);
       resolve(page);
-    };
+    } };
     const target = scriptTarget(tabId, frameId);
     const inject = async () => {
       await chrome.scripting.executeScript({
@@ -1288,7 +1468,7 @@ const readCapturedPage = async (tabId: number, frameId: number | null, mode: "pa
         func: (value: unknown) => {
           (globalThis as { __edgeeverPageClipPayload?: unknown }).__edgeeverPageClipPayload = value;
         },
-        args: [{ mode }],
+        args: [{ mode, requestId, selectionText }],
       });
       await chrome.scripting.executeScript({
         target,
@@ -1297,10 +1477,12 @@ const readCapturedPage = async (tabId: number, frameId: number | null, mode: "pa
     };
     void inject().catch((error: unknown) => {
       clearTimeout(timeout);
-      pendingCapture = null;
+      if (pendingCapture?.requestId === requestId) pendingCapture = null;
       reject(new Error(describeCaptureError(error)));
     });
   });
+  if (result && typeof result === "object" && "error" in result && result.error === "unreadable") throw new Error(t("platformUnreadable"));
+  if (result && typeof result === "object" && "error" in result && result.error === "restricted") throw new Error(t("pageCaptureRestrictedHint"));
   if (!isCapturedPage(result)) throw new Error(t("captureScriptFailed", t("captureUnknownError")));
   return result;
 };
@@ -1308,10 +1490,7 @@ const readCapturedPage = async (tabId: number, frameId: number | null, mode: "pa
 const describeSelectionError = (error: unknown) => {
   const message = error instanceof Error ? error.message : "";
   if (
-    message === t("completePluginConfiguration")
-    || message === t("instancePermissionRequired")
-    || message === t("noAvailableNotebooks")
-    || message === t("selectionEmpty")
+    message === t("selectionEmpty")
     || message === t("captureTimeout")
     || message === t("pageAccessDenied")
   ) {
@@ -1323,53 +1502,60 @@ const describeSelectionError = (error: unknown) => {
 };
 
 const saveSelectionFromMenu = async (
-  info: { pageUrl?: string; frameId?: number; selectionText?: string },
+  info: { pageUrl?: string; frameUrl?: string; frameId?: number; selectionText?: string },
   tab?: { id?: number; url?: string; title?: string },
 ) => {
   const tabId = typeof tab?.id === "number" ? tab.id : null;
   const frameId = typeof info.frameId === "number" ? info.frameId : null;
   const pageUrl = tab?.url || info.pageUrl || "";
+  const frameUrl = frameId && frameId > 0 ? info.frameUrl : pageUrl;
   const pageTitle = tab?.title || "";
   const browserSelection = (info.selectionText || "").replace(/\u00a0/g, " ").trim();
   try {
     const settings = await ensureClipperReady();
     if (!tabId) throw new Error(t("selectionEmpty"));
-    await showFeedback(tabId, frameId, t("savingSelection"), "success");
+    const checkPage = async () => {
+      if (pageUrl && (await chrome.tabs.get(tabId)).url !== pageUrl) throw new Error(t("platformPageChanged"));
+    };
+    await checkPage();
+    await showFeedback(tabId, frameId, t("savingSelection"), "normal");
+
     let captured: CapturedPage | null = null;
     try {
-      captured = await readCapturedPage(tabId, frameId, "selection");
+      captured = await readCapturedPage(tabId, frameId, "selection", browserSelection || undefined);
     } catch (error) {
       if (!browserSelection) throw error;
     }
-    const fromSelection = captured?.kind === "selection" ? captured : null;
-    const markdown = fromSelection?.markdown.trim() || browserSelection;
+    await checkPage();
+    if (captured && frameUrl && captured.url !== frameUrl) throw new Error(t("platformPageChanged"));
+    const fromSelection = captured?.kind === "selection"
+      && (!browserSelection || captured.plainText?.replace(/\u00a0/g, " ").trim() === browserSelection) ? captured : null;
+    const markdown = fromSelection?.markdown.trim() || selectionTextMarkdown(browserSelection);
     const plain = fromSelection?.plainText?.trim() || browserSelection || markdown;
     if (!markdown.trim()) throw new Error(t("selectionEmpty"));
-    const sourceUrl = fromSelection?.url || pageUrl;
+    const sourceUrl = fromSelection?.url || frameUrl || pageUrl;
     const contentMarkdown = selectionNoteMarkdown({
       markdown,
       pageUrl: sourceUrl,
-      capturedAt: new Date().toISOString(),
+      capturedAt: clipDateTimeText(new Date().toISOString()),
       sourceLabel: t("sourceLabel"),
       capturedAtLabel: t("capturedAtLabel"),
     });
+    const notebookId = await notebookForClip(settings);
+    await checkPage();
     const created = await edgeEverRequest<{ memo?: CreatedClipMemo }>(settings, "/api/v1/memos", {
       method: "POST",
       body: JSON.stringify({
-        notebookId: await notebookForClip(settings),
+        notebookId,
         title: selectionNoteTitle(plain, pageTitle, t("selectionNoteFallbackTitle")),
         contentMarkdown,
         tags: ["web-clip"],
       }),
     });
-    await embedClipImages(settings, created.memo, contentMarkdown, sourceUrl, tabId, frameId);
-    await showFeedback(tabId, frameId, t("selectionSaved"), "success");
+    const images=await embedClipImages(settings, created.memo, contentMarkdown, sourceUrl, tabId, frameId);
+    await showFeedback(tabId, frameId, images.total ? clipImageFeedback(images) : t("selectionSaved"), "success", savedClip(settings, created.memo?.id, notebookId));
   } catch (error) {
-    const message = describeSelectionError(error);
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    await showFeedback(tabId, frameId, message, "error");
+    await reportClipFailure(tabId, frameId, error, describeSelectionError);
   }
 };
 
@@ -1456,8 +1642,9 @@ const performVideoSave = async (
   if (read.capture.cues.length > 0) {
     attempt = await postVideoOutline(settings, videoOutlineRequestBody(read.capture));
   }
+  const notebookId = await notebookForClip(settings);
   const saved = await persistVideoNote({
-    notebookId: await notebookForClip(settings),
+    notebookId,
     capture: read.capture,
     labels: videoLabels(),
     capturedOn: capturedOnDate(),
@@ -1468,7 +1655,7 @@ const performVideoSave = async (
     }),
     createWithImage: (body) => imageNoteClient(settings).createWithImage(body),
   });
-  return { created: true, message: videoToastMessage(saved.toast) };
+  return { created: true, message: videoToastMessage(saved.toast), clip: savedClip(settings, saved.memoId, notebookId) };
 };
 
 const saveVideoFromMenu = async (
@@ -1481,25 +1668,19 @@ const saveVideoFromMenu = async (
   try {
     const settings = await ensureClipperReady();
     if (!tabId) throw new Error(t("videoNotRead"));
-    await showFeedback(tabId, frameId, t("savingVideoNote"), "success");
+    await showFeedback(tabId, frameId, t("savingVideoNote"), "normal");
     const result = await performVideoSave(settings, tabId, frameId, pageUrl);
-    await showFeedback(tabId, frameId, result.message, result.created ? "success" : "error");
+    await showFeedback(tabId, frameId, result.message, result.created ? "success" : "error", result.clip);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (message === t("completePluginConfiguration") || message === t("instancePermissionRequired")) {
-      await chrome.runtime.openOptionsPage();
-    }
-    const shown = message === t("completePluginConfiguration")
-      || message === t("instancePermissionRequired")
-      || message === t("noAvailableNotebooks")
-      || message === t("videoNotRead")
-      ? message
-      : describeSaveError(error);
-    await showFeedback(tabId, frameId, shown, "error");
+    await reportClipFailure(tabId, frameId, error, (failure) =>
+      failure instanceof Error && failure.message === t("videoNotRead")
+        ? failure.message
+        : describeSaveError(failure));
   }
 };
 
 const registerClipMenus = () => {
+  if (!chrome.contextMenus) return;
   // Chrome and Firefox fold an extension into a submenu when more than one of
   // its items is visible. These contexts stay disjoint so each command remains
   // on the top-level menu: a photo saves the image, selected words save the
@@ -1593,11 +1774,23 @@ const createClipMenus = () => {
   }, () => {
     void chrome.runtime.lastError;
   });
+  for (const menu of PLATFORM_MENUS) {
+    chrome.contextMenus.create({
+      id: menu.id,
+      title: t(menu.title),
+      contexts: ["page"],
+      documentUrlPatterns: [...menu.patterns],
+    }, () => { void chrome.runtime.lastError; });
+  }
 };
 
 chrome.runtime.onInstalled.addListener(registerClipMenus);
 
-chrome.contextMenus.onClicked.addListener((info: { menuItemId?: string | number; srcUrl?: string; pageUrl?: string; linkUrl?: string; frameId?: number; selectionText?: string }, tab?: { id?: number; url?: string; title?: string }) => {
+chrome.contextMenus?.onClicked.addListener((info: { menuItemId?: string | number; srcUrl?: string; pageUrl?: string; frameUrl?: string; linkUrl?: string; frameId?: number; selectionText?: string }, tab?: { id?: number; url?: string; title?: string }) => {
+  if (PLATFORM_MENUS.some((menu) => menu.id === info.menuItemId)) {
+    void savePlatformFromMenu(info, tab);
+    return;
+  }
   if (info.menuItemId === SELECTION_MENU_ID) {
     void enqueueClip(() => saveSelectionFromMenu(info, tab));
     return;
@@ -1631,7 +1824,7 @@ chrome.contextMenus.onClicked.addListener((info: { menuItemId?: string | number;
   }
 });
 
-chrome.windows.onRemoved.addListener((windowId: number) => {
+chrome.windows?.onRemoved.addListener((windowId: number) => {
   void chrome.storage.session.get([IMAGE_SAVE_WINDOW_KEY, TWEET_WINDOW_KEY, XHS_WINDOW_KEY, ZHIHU_WINDOW_KEY]).then((stored: Record<string, unknown>) => {
     if (stored[IMAGE_SAVE_WINDOW_KEY] === windowId) {
       void chrome.storage.session.remove(IMAGE_SAVE_WINDOW_KEY);
@@ -1648,10 +1841,107 @@ chrome.windows.onRemoved.addListener((windowId: number) => {
   }).catch(() => undefined);
 });
 
-chrome.runtime.onMessage.addListener((message: { type?: string; page?: CapturedPage; requestId?: string; result?: unknown }, _sender: unknown, sendResponse: (response: unknown) => void) => {
+const currentPageCaptureRoute = (pageUrl: string) => {
+  if (jikeLoginPost(pageUrl)) return {kind:'login-required',platform:t('platformJike'),access:'login-required'};
+  const platform = platformTarget(pageUrl);
+  if (platform) return { kind:'platform', platform:({ 'hacker-news':'Hacker News', v2ex:'V2EX', xiaoyuzhou:t('platformXiaoyuzhou'), boss:t('platformBoss'), xueqiu:t('platformXueqiu'), wechat:t('platformWechat'), jike:t('platformJike'), sspai:t('platformSspai'), juejin:t('platformJuejin'), douban:t('platformDouban'), facebook:'Facebook', instagram:'Instagram', linkedin:'LinkedIn', threads:'Threads', bluesky:'Bluesky', 'substack-note':'Substack' })[platform.platform] };
+  if (socialPlatform(pageUrl)) return { kind:'social-feed' };
+  if (youtubeTargetFromUrl(pageUrl)) return { kind:'video',platform:'YouTube' };
+  if (bilibiliTargetFromUrl(pageUrl)) return { kind:'video',platform:'Bilibili' };
+  if (githubRepoTarget(pageUrl)) return { kind:'github',platform:'GitHub' };
+  if (zhihuTargetFromPageUrl(pageUrl)) return { kind:'zhihu',platform:t('platformZhihu') };
+  return { kind:/^https?:\/\//i.test(pageUrl) ? 'page' : 'unavailable' };
+};
+
+chrome.runtime.onMessage.addListener((message: { type?: string; clip?: SavedClip; page?: unknown; requestId?: string; result?: unknown }, _sender: { id?: string; tab?: { id?: number }; frameId?: number; url?: string }, sendResponse: (response: unknown) => void) => {
+  if (message.type === "organizeClip" && _sender.id === chrome.runtime.id && message.clip) {
+    const fragment = encodeURIComponent(JSON.stringify(message.clip));
+    void chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#${fragment}`), type: "popup", width: 400, height: 420 })
+      .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === "startRegionClip") {
+    void (async () => {
+      try {
+        await ensureClipperReady();
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id) throw new Error(t("currentPageNotFound"));
+        if (!/^https?:\/\//i.test(tab.url || "")) throw new Error(t("pageAccessDenied"));
+        try { await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ["assets/region-clip.js"] }); }
+        catch (error) { throw new Error(describeCaptureError(error)); }
+        sendResponse({ ok: true });
+      } catch (error) { sendResponse({ ok: false, message: clipperErrorMessage(error) ?? (error instanceof Error ? error.message : t("saveFailed")) }); }
+    })();
+    return true;
+  }
+  if (message.type === "saveRegionClip") {
+    void (async () => {
+      try {
+        const tabId = _sender.tab?.id;
+        const page = message.page;
+        if (_sender.id !== chrome.runtime.id || _sender.frameId !== 0 || typeof tabId !== "number"
+          || !isCapturedPage(page) || page.kind !== "region" || !page.markdown.trim()
+          || page.url !== _sender.url || !/^https?:\/\//i.test(page.url)) throw new Error(t("regionEmpty"));
+        const settings = await ensureClipperReady();
+        const images = await enqueueClip(() => createMemo(settings, page, tabId, page.url));
+        const feedback = clipImageFeedback(images);
+        await showFeedback(tabId, 0, feedback, "success", images.clip);
+        sendResponse({ ok: true, message: feedback });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        sendResponse({ ok: false, message: message === t("regionEmpty") || message === t("platformPageChanged") ? message : describeSelectionError(error) });
+      }
+    })();
+    return true;
+  }
+  if (message.type === 'getCurrentPageCaptureMode') {
+    void (async()=>{
+      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+      const route=currentPageCaptureRoute(tab?.url || '');
+      if (tab?.id && platformTarget(tab.url || '')?.platform === 'boss') {
+        try {
+          const [read] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: bossLoginRequired });
+          if ((await chrome.tabs.get(tab.id)).url !== tab.url || typeof read?.result !== 'boolean') {
+            sendResponse({kind:'unknown'}); return;
+          }
+          sendResponse(read.result ? {...route,access:'login-required'} : route); return;
+        } catch { sendResponse({kind:'unknown'}); return; }
+      }
+      if (route.kind === 'page' && tab?.id) {
+        try {
+          const [read]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:articlePlatform});
+          if (read?.result) {
+            let restricted=false;
+            if (read.result === 'Substack') {
+              const [gate]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:substackPaywall});
+              if(typeof gate?.result !== 'boolean') {sendResponse({kind:'unknown'});return;}
+              restricted=gate.result;
+            }
+            if ((await chrome.tabs.get(tab.id)).url !== tab.url) {sendResponse({kind:'unknown'});return;}
+            sendResponse({kind:'page',platform:read.result,...(restricted ? {access:'content-restricted'} : {})});return;
+          }
+        } catch { /* The URL still uses the generic page capture route. */ }
+      }
+      sendResponse(route);
+    })().catch(()=>sendResponse({kind:'unknown'}));
+    return true;
+  }
+  if (message.type === "pagePlatformRead" && message.requestId) {
+    const pending = pendingPlatformReads.get(message.requestId);
+    const sender = _sender as { id?: string; tab?: { id?: number }; frameId?: number; url?: string } | undefined;
+    if (pending && sender && sender.id === chrome.runtime.id && sender.tab?.id === pending.tabId && sender.frameId === 0) {
+      // sender.url can retain the original document URL after SPA navigation.
+      // The page reader checks its live URL; performPlatformSave checks the tab again before creation.
+      pending.resolve(message.result);
+    }
+    return false;
+  }
   if (message.type === "capturedPage" && message.page) {
-    pendingCapture?.(message.page);
-    pendingCapture = null;
+    if (pendingCapture && pendingCapture.requestId === message.requestId) {
+      const pending = pendingCapture;
+      pendingCapture = null;
+      pending.resolve(message.page);
+    }
     return false;
   }
 
@@ -1762,7 +2052,7 @@ chrome.runtime.onMessage.addListener((message: { type?: string; page?: CapturedP
         return;
       }
       try {
-        await showFeedback(pending.tabId, pending.frameId, t("savingImage"), "success");
+        await showFeedback(pending.tabId, pending.frameId, t("savingImage"), "normal");
         await saveDownloadedImage(pending, "");
         sendResponse({ ok: true });
       } catch (error) {
@@ -1800,43 +2090,86 @@ chrome.runtime.onMessage.addListener((message: { type?: string; page?: CapturedP
           throw new Error(t("currentPageNotFound"));
         }
 
+        const tabId = tab.id;
         const pageUrl = tab.url || "";
-        if (youtubeTargetFromUrl(pageUrl) || bilibiliTargetFromUrl(pageUrl)) {
-          const result = await enqueueClip(() => performVideoSave(settings, tab.id, null, pageUrl));
-          sendResponse(result.created ? { ok: true, message: result.message } : { ok: false, message: result.message });
-          return;
-        }
-
-        if (githubRepoTarget(pageUrl)) {
-          let facts: GithubRepoFacts | null = null;
+        const route = currentPageCaptureRoute(pageUrl);
+        // Read the selection before queueing. Later edits to the source page
+        // must not change this click from whole-page to selection or A to B.
+        let selectionText: string | undefined;
+        if (["platform", "page", "social-feed", "login-required"].includes(route.kind)) {
           try {
-            facts = await readGithubRepoFromPage(tab.id, null);
-          } catch {
-            // The repository card is unavailable. Save the page as an article.
+            const [read] = await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>({url:location.href,text:window.getSelection()?.toString().replace(/\u00a0/g," ").trim() || ""})});
+            if (read?.result?.url !== pageUrl) throw new Error(t("platformPageChanged"));
+            selectionText = read.result.text;
+          } catch (error) {
+            if (error instanceof Error && error.message === t("platformPageChanged")) throw error;
+            throw new Error(describeCaptureError(error));
           }
-          if (facts) {
-            await createGithubRepoMemo(settings, facts);
-            sendResponse({ ok: true });
+        }
+        await enqueueClip(async () => {
+          if ((await chrome.tabs.get(tabId)).url !== pageUrl) throw new Error(t("platformPageChanged"));
+          if (route.kind === 'login-required' || route.kind === 'social-feed') {
+            try {
+              const emptyMessage = route.kind === 'login-required' ? t('platformUnreadable')
+                : t(socialPlatform(pageUrl) === "douban" ? "doubanSelectComment" : "socialSelectPost");
+              const selection = selectionText;
+              if (!selection) {sendResponse({ok:false,message:emptyMessage});return;}
+              const page = await readCapturedPage(tabId, null, "selection", selectionText);
+              if (page.url !== pageUrl) throw new Error(t("platformPageChanged"));
+              if (page.kind !== "selection" || !page.markdown.trim()) {sendResponse({ok:false,message:emptyMessage});return;}
+              const images=await createMemo(settings, page, tabId, pageUrl);
+              sendResponse({ ok: true, message: clipImageFeedback(images), clip: images.clip });
+            } catch (error) {
+              sendResponse({ok:false,message:describePlatformError(error)});
+            }
             return;
           }
-        }
+          if (route.kind === 'platform') {
+            try {
+              sendResponse(await performPlatformSave(tabId, pageUrl, true, pageUrl, selectionText));
+            } catch (error) {
+              sendResponse({ ok: false, message: describePlatformError(error) });
+            }
+            return;
+          }
+          if (route.kind === 'video') {
+            const result = await performVideoSave(settings, tabId, null, pageUrl);
+            sendResponse(result.created ? { ok: true, message: result.message, clip: result.clip } : { ok: false, message: result.message });
+            return;
+          }
 
-        if (zhihuTargetFromPageUrl(pageUrl)) {
-          const located = await readZhihuLocate(tab.id, null);
-          if (!located.ok) throw new Error(t("zhihuNotFound"));
-          await saveLocatedZhihu(settings, tab.id, null, located);
-          sendResponse({ ok: true });
-          return;
-        }
+          if (route.kind === 'github') {
+            let facts: GithubRepoFacts | null = null;
+            try {
+              facts = await readGithubRepoFromPage(tabId, null);
+            } catch {
+              // The repository card is unavailable. Save the page as an article.
+            }
+            if (facts) {
+              const clip = await createGithubRepoMemo(settings, facts);
+              sendResponse({ ok: true, clip });
+              return;
+            }
+          }
 
-        const page = await readCapturedPage(tab.id, null, "page");
-        await createMemo(settings, page, tab.id);
-        sendResponse({ ok: true });
+          if (route.kind === 'zhihu') {
+            const located = await readZhihuLocate(tabId, null);
+            if (!located.ok) throw new Error(t("zhihuNotFound"));
+            const clip = await saveLocatedZhihu(settings, tabId, null, located);
+            sendResponse({ ok: true, clip });
+            return;
+          }
+
+          const page = await readCapturedPage(tabId, null, "page", selectionText, pageUrl);
+          if (page.url !== pageUrl) throw new Error(t("platformPageChanged"));
+          const images = await createMemo(settings, page, tabId, pageUrl);
+          sendResponse({ ok: true, message: clipImageFeedback(images), clip: images.clip });
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
         sendResponse({
           ok: false,
-          message: message === t("zhihuNotFound") || message === t("zhihuUnreadable")
+          message: message === t("zhihuNotFound") || message === t("zhihuUnreadable") || message === t("pageAccessDenied") || message === t("platformPageChanged") || message === t("pageCaptureRestrictedHint")
             ? message
             : message === t("captureTimeout") || message.startsWith(t("captureScriptFailed", ""))
               ? describeCaptureError(error)

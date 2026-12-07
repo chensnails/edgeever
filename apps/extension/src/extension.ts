@@ -51,14 +51,15 @@ export const normalizeInstanceUrl = (value: string) => {
   return withProtocol.replace(/\/+$/, "");
 };
 
-export const getInstanceOrigin = (instanceUrl: string) => {
+export const getInstancePermissionPattern = (instanceUrl: string) => {
   const url = new URL(normalizeInstanceUrl(instanceUrl));
-  return url.origin;
+  // Firefox match patterns do not support ports; requests retain the configured URL.
+  return `${url.protocol}//${url.hostname}/*`;
 };
 
 export const requestInstancePermission = async (instanceUrl: string) => {
-  const origin = getInstanceOrigin(instanceUrl);
-  const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+  const pattern = getInstancePermissionPattern(instanceUrl);
+  const granted = await chrome.permissions.request({ origins: [pattern] });
   if (!granted) {
     throw new Error(t("instancePermissionRequired"));
   }
@@ -139,3 +140,19 @@ export const testConnection = async (settings: ExtensionSettings) => {
   const result = await listNotebooks(settings);
   return result.notebooks;
 };
+
+export type SavedClip = {
+  memoId: string;
+  notebookId: string;
+  tags: string[];
+  instanceUrl: string;
+};
+
+export const updateClip = (settings: ExtensionSettings, clip: SavedClip, notebookId: string, tags: string[]) =>
+  edgeEverRequest<{ memo: { notebookId: string; tags: string[] } }>(settings, `/api/v1/memos/${encodeURIComponent(clip.memoId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      notebookId: notebookId !== clip.notebookId ? notebookId : undefined,
+      tags: JSON.stringify(tags) !== JSON.stringify(clip.tags) ? tags : undefined,
+    }),
+  });

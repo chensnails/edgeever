@@ -17,15 +17,18 @@ describe("note sharing menu", () => {
     expect(editorActionsSource).not.toContain("if (!effectiveReadOnly) setShareOpen(true)");
     expect(editorSource).toContain("canShareMemo: Boolean(memo && !readOnly)");
     expect(editorSource).toContain("{!readOnly && (\n                  <DropdownMenuItem");
-    expect(editorSource).toContain('{!readOnly && (!mobileEditingActive || isMemoShared) && (');
-    expect(editorSource).toContain('isMemoShared\n                      ? "bg-[#d4d4d4] text-[#2a2a2a] hover:bg-[#e4e4e4] hover:text-[#2a2a2a]"');
+    expect(editorSource).toContain('{!readOnly && editorColumnWidth >= 960 && (!mobileEditingActive || isMemoShared) && (');
+    expect(editorSource).toContain("isMemoShared ? <Globe");
     expect(editorSource).toContain("aria-pressed={isMemoShared}");
     expect(editorSource).toContain('aria-label={t(isLocalMemoId(memo.id) ? "sharing.afterSync" : isMemoShared ? "sharing.manage" : "sharing.action")}');
   });
 
   test("shows a toast after copying the note for other platforms", () => {
     expect(editorSource).toContain('wechatCopyState === "copied" || wechatCopyState === "error"');
-    expect(editorSource).toContain('t(wechatCopyState === "copied" ? "editor.copiedToWeChat" : "editor.copyToWeChatFailed")');
+    expect(editorSource).toContain('t(wechatCopyState === "copied" ? "editor.copiedToWeChatNotice" : "editor.copyToWeChatFailed")');
+    expect(editorSource).toContain('t("editor.copyToWeChatTooltip")');
+    expect(editorSource).toContain("<ClipboardType");
+    expect(zhCN.editor.copyToWeChat).toBe("带排版复制");
     expect(zhCN.editor.copiedToWeChat).toBe("已复制");
     expect(enUS.editor.copiedToWeChat).toBe("Copied");
   });
@@ -41,9 +44,10 @@ describe("note sharing menu", () => {
     expect(zhCN.sharing.passwordToggle).toBe("访问密码");
     expect(enUS.sharing.passwordToggle).toBe("Access password");
     expect(shareDialogSource).toContain('t("sharing.passwordToggle")');
-    expect(shareDialogSource).toContain("api.updateMemoShare(memoId, { passwordProtected })");
+    expect(shareDialogSource).toContain("api.updateMemoShare(memoId, { passwordProtected, ...(password ? { password } : {}) })");
     expect(publicShareSource).toContain("api.unlockPublicMemoShare");
     expect(publicShareSource).toContain("parsePublishedNoteBodyFont(share.bodyFont)");
-    expect(publicShareSource).toContain("applyEditorBodyFontPreference({ choice: publishedBodyFont, customFamily: \"\" })");
+    expect(publicShareSource).toContain("applyEditorBodyFontPreference");
+    expect(publicShareSource).toContain("choice: publishedBodyFont");
   });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  markdownToDoc,
   parseDiagramDocument,
   parseInfographicDocument,
+  parsePosterDocument,
   parseTableDocument,
 } from "@edgeever/shared";
 import { computeDiagramLayoutResult } from "../../../packages/shared/src/diagram-layout.ts";
@@ -22,6 +24,8 @@ describe("demo seed catalog", () => {
     expect(memoIds.size).toBe(DEMO_SEED_MEMOS.length);
     expect(memoIds.has("memo_demo_overview")).toBe(true);
     expect(memoIds.has("memo_demo_overview_en")).toBe(true);
+    expect(memoIds.has("memo_demo_poster")).toBe(true);
+    expect(memoIds.has("memo_demo_poster_en")).toBe(true);
     expect(memoIds.has("memo_demo_infographic")).toBe(true);
     expect(memoIds.has("memo_demo_infographic_en")).toBe(true);
     expect(memoIds.has("memo_demo_table")).toBe(true);
@@ -46,14 +50,21 @@ describe("demo seed catalog", () => {
       expect(infographicMemo).toBeDefined();
       const infographic = parseInfographicDocument(infographicMemo?.markdown);
       expect(infographic?.syntax).toContain("sequence-timeline-rounded-rect-node");
+      expect(infographic?.syntax).toContain("v2.30");
 
       const tableMemo = DEMO_SEED_MEMOS.find((c) => c.id === `memo_demo_table${suffix}`);
       expect(tableMemo).toBeDefined();
       const table = parseTableDocument(tableMemo?.markdown);
+      expect(table?.schemaVersion).toBe(2);
+      expect(table && "views" in table ? table.views.map((view) => view.id) : []).toEqual([
+        "default",
+        "view_ai_ecosystem",
+        "view_with_specs",
+      ]);
       expect(table?.fields.length).toBeGreaterThan(0);
       expect(table?.records.length).toBeGreaterThan(0);
       for (const record of table?.records ?? []) {
-        for (const [fieldId, cellValue] of Object.entries(record.cells)) {
+        for (const cellValue of Object.values(record.cells)) {
           if (Array.isArray(cellValue)) {
             for (const item of cellValue) {
               expect(item.resourceId).toBeDefined();
@@ -61,6 +72,18 @@ describe("demo seed catalog", () => {
           }
         }
       }
+    }
+  });
+
+  test("seeds one editable example for poster notes in each language", () => {
+    for (const suffix of ["", "_en"]) {
+      const posterMemo = DEMO_SEED_MEMOS.find((c) => c.id === `memo_demo_poster${suffix}`);
+      expect(posterMemo).toBeDefined();
+      const poster = parsePosterDocument(posterMemo?.markdown);
+      expect(poster).toBeDefined();
+      expect(poster?.templateId).toBe("editorial");
+      expect(poster?.elements.length).toBeGreaterThan(0);
+      expect(poster?.copy?.title).toBeDefined();
     }
   });
 
@@ -137,6 +160,16 @@ describe("demo seed catalog", () => {
         ? new TextEncoder().encode(resource.svg)
         : decodeDemoAttachment(resource);
       expect(bytes.byteLength).toBeGreaterThan(0);
+    }
+  });
+
+  test("renders overview attachment cards as standalone blocks without list bullets", () => {
+    for (const memoId of ["memo_demo_overview", "memo_demo_overview_en"]) {
+      const memo = DEMO_SEED_MEMOS.find((candidate) => candidate.id === memoId);
+      const doc = markdownToDoc(memo?.markdown ?? "");
+      const bulletListsJson = JSON.stringify((doc.content ?? []).filter((node) => node.type === "bulletList"));
+      expect(bulletListsJson).not.toContain("edgeeverFileAttachment");
+      expect(bulletListsJson).not.toContain("edgeeverPdfAttachment");
     }
   });
 });

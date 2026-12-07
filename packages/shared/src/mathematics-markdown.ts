@@ -1,7 +1,19 @@
-import { mergeAttributes, Node } from "@tiptap/core";
+import { Extension, mergeAttributes, Node } from "@tiptap/core";
+import { openBlockSource } from "./markdown-block-start";
 
 export const BLOCK_MATH_NODE_TYPE = "blockMath" as const;
 export const INLINE_MATH_NODE_TYPE = "inlineMath" as const;
+
+/** Reuse the Markdown lexer's fence handling, including nesting and fence length. */
+export const MathCodeFence = Extension.create({
+  name: "mathCodeFence",
+  priority: 101,
+  markdownTokenName: "code",
+  parseMarkdown: (token) => {
+    if (token.lang !== "math" || !token.text?.trim()) return [];
+    return { type: BLOCK_MATH_NODE_TYPE, attrs: { latex: token.text.trim() } };
+  },
+});
 
 const isEscaped = (source: string, index: number) => {
   let backslashCount = 0;
@@ -141,7 +153,7 @@ export const edgeEverInlineMathMarkdownTokenizer = {
 export const edgeEverBlockMathMarkdownTokenizer = {
   name: BLOCK_MATH_NODE_TYPE,
   level: "block" as const,
-  start: (source: string) => source.indexOf("$$"),
+  start: (source: string) => openBlockSource(source).indexOf("$$"),
   tokenize: (source: string) => {
     if (!source.startsWith("$$") || source.startsWith("$$$")) {
       return undefined;

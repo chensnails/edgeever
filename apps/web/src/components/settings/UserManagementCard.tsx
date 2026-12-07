@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, UserPlus, Users } from "lucide-react";
+import { UserPlus, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { InstanceUser } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
@@ -14,22 +14,13 @@ import {
 } from "./settings-ui";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { ApiRequestError, api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { formatBytes } from "@/lib/format-bytes";
+import { UserManagementTable } from "./UserManagementTable";
 
 interface UserManagementCardProps {
   demoMode: boolean;
 }
-
-const formatMemberTime = (value: string, locale: string) =>
-  new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
 
 export const UserManagementCard = ({ demoMode }: UserManagementCardProps) => {
   const { t, i18n } = useTranslation();
@@ -37,13 +28,19 @@ export const UserManagementCard = ({ demoMode }: UserManagementCardProps) => {
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [resetUser, setResetUser] = useState<InstanceUser | null>(null);
+  const [deleteUser, setDeleteUser] = useState<InstanceUser | null>(null);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [resetPassword, setResetPassword] = useState("");
 
   const usersQuery = useQuery({ queryKey: ["users"], queryFn: api.listUsers });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["users"] });
+  const storageQuery = useQuery({ queryKey: ["instance-storage-usage"], queryFn: api.getInstanceStorageUsage });
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["users"] }),
+    queryClient.invalidateQueries({ queryKey: ["instance-storage-usage"] }),
+  ]);
+  const storageByUser = new Map(storageQuery.data?.users?.map((usage) => [usage.userId, usage.summary]));
   const createMutation = useMutation({
     mutationFn: api.createUser,
     onSuccess: () => {
@@ -59,6 +56,14 @@ export const UserManagementCard = ({ demoMode }: UserManagementCardProps) => {
       api.updateUser(userId, input),
     onSuccess: () => void refresh(),
   });
+  const deleteMutation = useMutation({
+    mutationFn: (userId: string) => api.deleteUser(userId),
+    onSuccess: () => {
+      setDeleteUser(null);
+      void refresh();
+    },
+  });
+  const deleteTargetStorage = deleteUser ? storageByUser.get(deleteUser.id) : undefined;
 
   const handleCreate = (event: FormEvent) => {
     event.preventDefault();
@@ -107,38 +112,31 @@ export const UserManagementCard = ({ demoMode }: UserManagementCardProps) => {
           </div>
         </CardHeader>
         <CardContent className="grid gap-2 p-4 pt-0">
+          <div className="rounded-lg border border-slate-200 bg-card/40 p-3">
+            <p className={SETTINGS_ITEM_TITLE_CLASSNAME}>{t("users.storageUsage")}</p>
+            {storageQuery.isLoading ? <p className="mt-1 text-xs text-slate-500">{t("users.loading")}</p> : null}
+            {storageQuery.data ? (
+              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-700">
+                <span>{formatBytes(storageQuery.data.summary.totalBytes)}</span>
+                <span>{t("assets.fileCount", { count: storageQuery.data.summary.totalCount })}</span>
+              </p>
+            ) : null}
+            {storageQuery.isError ? <p className="mt-1 text-xs text-rose-600" role="alert">{t("users.storageUsageFailed")}</p> : null}
+          </div>
           {usersQuery.isLoading ? <p className="text-xs leading-5 text-slate-500">{t("users.loading")}</p> : null}
-          {usersQuery.data?.users.map((user) => (
-            <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-card/40 p-3">
-              <div className="min-w-0">
-                <p className={cn("truncate", SETTINGS_ITEM_TITLE_CLASSNAME)}>{user.displayName || user.username}</p>
-                <p className="truncate text-xs text-slate-500">@{user.username} · {t(`users.roles.${user.role}`)}</p>
-                <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
-                  <span>{t("users.createdAt", { time: formatMemberTime(user.createdAt, locale) })}</span>
-                  <span>{user.lastLoginAt
-                    ? t("users.lastLoginAt", { time: formatMemberTime(user.lastLoginAt, locale) })
-                    : t("users.noLoginRecord")}</span>
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                {demoMode && user.role === "owner" ? null : (
-                  <Button size="sm" variant="outline" onClick={() => setResetUser(user)}>
-                    <KeyRound className="h-3.5 w-3.5" /> {t("users.resetPassword")}
-                  </Button>
-                )}
-                {user.role !== "owner" ? (
-                  <label className="flex items-center gap-2 text-xs text-slate-600">
-                    {user.isDisabled ? t("users.disabled") : t("users.enabled")}
-                    <Switch
-                      checked={!user.isDisabled}
-                      disabled={updateMutation.isPending}
-                      onCheckedChange={(checked) => updateMutation.mutate({ userId: user.id, input: { isDisabled: !checked } })}
-                    />
-                  </label>
-                ) : null}
-              </div>
-            </div>
-          ))}
+          {usersQuery.data ? <UserManagementTable
+            users={usersQuery.data.users}
+            storageByUser={storageByUser}
+            demoMode={demoMode}
+            updating={updateMutation.isPending || deleteMutation.isPending}
+            locale={locale}
+            onResetPassword={setResetUser}
+            onDisabledChange={(userId, isDisabled) => updateMutation.mutate({ userId, input: { isDisabled } })}
+            onDeleteUser={(user) => {
+              deleteMutation.reset();
+              setDeleteUser(user);
+            }}
+          /> : null}
           {usersQuery.isError || createMutation.isError || updateMutation.isError ? (
             <p className="text-xs font-medium text-rose-600">{t("users.failed")}</p>
           ) : null}
@@ -224,6 +222,48 @@ export const UserManagementCard = ({ demoMode }: UserManagementCardProps) => {
               <Button type="submit" variant="solid" disabled={updateMutation.isPending}>{t("users.resetPassword")}</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteUser)} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) { setDeleteUser(null); deleteMutation.reset(); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("users.deleteTitle", { username: deleteUser?.username })}</DialogTitle>
+            <DialogDescription className="leading-6">{t("users.deleteDescription")}</DialogDescription>
+          </DialogHeader>
+          {deleteUser ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs leading-5 text-slate-700">
+              <p className="font-medium text-slate-900">
+                {deleteUser.displayName || deleteUser.username} <span className="font-normal text-slate-500">@{deleteUser.username}</span>
+              </p>
+              {deleteTargetStorage ? (
+                <p className="mt-0.5 text-slate-500">
+                  {t("users.accountStorageUsage", {
+                    size: formatBytes(deleteTargetStorage.totalBytes),
+                    count: deleteTargetStorage.totalCount,
+                  })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {deleteMutation.isError ? (
+            <p className="text-xs font-medium leading-5 text-rose-600" role="alert">
+              {t("users.deleteFailed")}
+            </p>
+          ) : null}
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={deleteMutation.isPending}>{t("common.cancel")}</Button>
+            </DialogClose>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteUser && deleteMutation.mutate(deleteUser.id)}
+            >
+              {deleteMutation.isPending ? t("users.deleting") : t("users.deleteConfirmAction")}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

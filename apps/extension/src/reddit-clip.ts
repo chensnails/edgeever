@@ -1,3 +1,5 @@
+import { clipDateTimeText } from "./clip-time";
+import { clipMemoTitle } from "./clip-title";
 import type { ImageNoteClient } from "./image-clip";
 
 export type RedditPost = {
@@ -130,8 +132,8 @@ export const redditPostMarkdown = (post: RedditPost, input: {
     return `![${label(image.alt || post.title)}](${destination(url)})`;
   }).join("\n\n"));
   parts.push(`${input.sourceLabel}: [${label(post.url)}](${destination(post.url)})`);
-  if (post.datetime) parts.push(`${input.timeLabel}: ${post.datetime}`);
-  parts.push(`${input.capturedAtLabel}: ${input.capturedAt}`);
+  if (post.datetime) parts.push(`${input.timeLabel}: ${clipDateTimeText(post.datetime)}`);
+  parts.push(`${input.capturedAtLabel}: ${clipDateTimeText(input.capturedAt)}`);
   return parts.join("\n\n");
 };
 
@@ -145,7 +147,7 @@ export const saveCapturedRedditPost = async (
   const notebookId = input.notebookId || (await client.listNotebooks()).notebooks[0]?.id;
   if (!notebookId) throw new Error("no-notebook");
   const created = await client.createMemo({
-    notebookId, title: post.title || `${post.subreddit} post`,
+    notebookId, title: clipMemoTitle(post.title, `${post.subreddit} post`),
     contentMarkdown: redditPostMarkdown(post, input), tags: ["web-clip"],
   });
   const memoId = created.memo.id;

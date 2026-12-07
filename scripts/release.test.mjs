@@ -7,7 +7,10 @@ import {
   buildReleaseSummary,
   buildReleaseTitle,
   checkpointRunIds,
+  cleanupSupersededDraftReleases,
   draftRunResumeAction,
+  extractTrackingIssueNumber,
+  findSupersededDraftReleases,
   nextVersion,
   parseReleaseCheckpoint,
   updateIosMarketingVersion,
@@ -104,7 +107,7 @@ describe("release automation", () => {
     const publication = releaseSource.indexOf('"--draft=false"');
     const iosWait = releaseSource.indexOf('label: "App Store delivery"');
     const restoreDraft = releaseSource.lastIndexOf('"--draft=true"');
-    const issueClose = releaseSource.indexOf('"issue",\n    "close"', publication);
+    const issueClose = releaseSource.indexOf("issues: [{ number: issueNumber", publication);
 
     expect(iosPlan).toBeGreaterThan(0);
     expect(iosDispatch).toBeGreaterThan(iosPlan);
@@ -309,6 +312,7 @@ describe("release automation", () => {
         "ja-JP:チェックを並列実行します。",
         "--change-commit",
         "abc1234",
+        "--change-issue", "none",
       ]),
     ).toMatchObject({
       issueTitle: "Improve release flow",
@@ -330,6 +334,7 @@ describe("release automation", () => {
       "--change-zh", "更新发布流程。",
       "--change-locale", "ja:リリースフローを更新します。",
       "--change-commit", "abc1234",
+      "--change-issue", "none",
     ])).toMatchObject({ installDesktop: false });
     expect(parseReleaseArgs([
       "--issue-title", "Release",
@@ -339,8 +344,35 @@ describe("release automation", () => {
       "--change-zh", "更新发布流程。",
       "--change-locale", "ja:リリースフローを更新します。",
       "--change-commit", "abc1234",
+      "--change-issue", "none",
       "--install-desktop",
     ])).toMatchObject({ installDesktop: true });
+  });
+
+  test("accepts optional contributors and deduplicates GitHub usernames", () => {
+    const args = [
+      "--issue-title", "Release",
+      "--bump", "patch",
+      "--label", "maintenance",
+      "--change-en", "Update the release flow.",
+      "--change-zh", "更新发布流程。",
+      "--change-locale", "ja:リリースフローを更新します。",
+      "--change-commit", "abc1234",
+      "--change-issue", "none",
+    ];
+    expect(parseReleaseArgs(args).contributors).toEqual([]);
+    expect(parseReleaseArgs([
+      ...args,
+      "--contributor", " @Alice ",
+      "--contributor", "alice",
+      "--contributor", "bob-smith",
+    ]).contributors).toEqual(["Alice", "bob-smith"]);
+    for (const username of ["alice,bob", "https://github.com/alice", "@@alice", "-alice", "alice-", "a--b", "a".repeat(40), "alice\n@bob", "bot[bot]"]) {
+      expect(() => parseReleaseArgs([...args, "--contributor", username]))
+        .toThrow("Invalid --contributor GitHub username");
+    }
+    expect(() => parseReleaseArgs([...args, "--contributor"]))
+      .toThrow("--contributor requires a value");
   });
 
   test("requires Japanese App Store What's New", () => {
@@ -358,6 +390,7 @@ describe("release automation", () => {
         "修复问题。",
         "--change-commit",
         "abc1234",
+        "--change-issue", "none",
       ]),
     ).toThrow("--change-locale ja is required");
   });
@@ -404,6 +437,24 @@ describe("release automation", () => {
       resumedDraft: draftCandidate,
       withdrawnDraft: null,
     });
+  });
+
+  test("resumes replacement Drafts after earlier version numbers were reserved", () => {
+    for (const [bump, packageVersion] of [["patch", "1.17.2"], ["minor", "1.19.0"], ["major", "3.0.0"]]) {
+      const draftCandidate = {
+        tagName: `v${packageVersion}`, isDraft: true, isPrerelease: false,
+        targetCommitish: "current-head",
+      };
+      expect(resolveReleaseVersion({
+        previousVersion: "1.17.0", packageVersion, bump,
+        headSha: "current-head", draftCandidate,
+      })).toMatchObject({ releaseVersion: packageVersion, resumedDraft: draftCandidate, releaseBaseTag: "v1.17.0" });
+    }
+    expect(() => resolveReleaseVersion({
+      previousVersion: "1.17.0", packageVersion: "1.19.0", bump: "patch",
+      headSha: "current-head",
+      draftCandidate: { tagName: "v1.19.0", isDraft: true, isPrerelease: false, targetCommitish: "current-head" },
+    })).toThrow("cannot resume");
   });
 
   test("reserves a withdrawn Draft version and keeps the published audit baseline", () => {
@@ -462,6 +513,7 @@ describe("release automation", () => {
         "修复问题。",
         "--change-commit",
         "abc1234",
+        "--change-issue", "none",
       ])
     ).toThrow("--bump must be patch, minor, or major");
   });
@@ -483,11 +535,28 @@ describe("release automation", () => {
     expect(notes.indexOf("优化发布流程。"))
       .toBeLessThan(notes.indexOf("Improve the release flow."));
     expect(notes).not.toContain("## Verification");
+    expect(notes).not.toContain("Contributors");
     expect(notes).not.toContain("## 验证");
     expect(notes).not.toContain("bun run");
     expect(notes).not.toContain("Version bump");
     expect(notes).not.toContain("release plan");
     expect(notes).not.toContain("\\n");
+  });
+
+  test("appends manually selected contributors after unchanged bilingual notes", () => {
+    const options = {
+      changesEn: ["Improve the release flow."],
+      changesZh: ["优化发布流程。"],
+      issueNumber: 126,
+    };
+    const original = buildReleaseNotes(options);
+    expect(buildReleaseNotes({ ...options, contributors: [] })).toBe(original);
+    expect(buildReleaseNotes({
+      ...options,
+      contributors: ["@Alice", "alice", "bob-smith"],
+    })).toBe(`${original}\n贡献者 / Contributors：@Alice @bob-smith\n`);
+    expect(() => buildReleaseNotes({ ...options, contributors: ["alice\n@bob"] }))
+      .toThrow("Invalid --contributor GitHub username");
   });
 
   test("builds the in-app summary from the same bilingual release changes", () => {
@@ -653,5 +722,111 @@ describe("release automation", () => {
       asset: { name: "EdgeEver-1.6.51-mac-x64.dmg" },
       version: "1.6.51",
     });
+  });
+
+  test("syncs Web Clipper version when extension sources change during a release", () => {
+    const releaseSource = readFileSync(new URL("./release.mjs", import.meta.url), "utf8");
+    expect(RELEASE_WORKFLOWS.extension).toBe("extension-store.yml");
+    expect(releaseSource).toContain('planNativeRelease("extension", changedFiles)');
+    expect(releaseSource).toContain("extensionRebuild: extensionPlan.rebuild");
+    expect(releaseSource).toContain('readJson("apps/extension/package.json")');
+    expect(releaseSource).toContain('label: "Web Clipper build"');
+    expect(releaseSource).toContain("Web Clipper store submission continues in background");
+  });
+
+  test("identifies only withdrawn stable drafts between previous and published releases", () => {
+    const sha41 = "1111111111111111111111111111111111111111";
+    const sha42 = "2222222222222222222222222222222222222222";
+    const sha43 = "3333333333333333333333333333333333333333";
+    const shaOther = "4444444444444444444444444444444444444444";
+
+    const ancestry = new Set([
+      `v2.40.0->${sha41}`,
+      `${sha41}->${sha43}`,
+      `v2.40.0->${sha42}`,
+      `${sha42}->${sha43}`,
+    ]);
+
+    const found = findSupersededDraftReleases({
+      previousTag: "v2.40.0",
+      publishedTag: "v2.43.0",
+      publishedSha: sha43,
+      trackingIssueNumber: 984,
+      isAncestor: (ancestor, descendant) => ancestry.has(`${ancestor}->${descendant}`),
+      releases: [
+        { id: 102, tag_name: "v2.42.0", draft: true, prerelease: false, target_commitish: sha42, body: "Related Issue: #983" },
+        { id: 101, tag_name: "v2.41.0", draft: true, prerelease: false, target_commitish: sha41, body: "Related Issue: #982, #958" },
+        // Ignored cases:
+        { id: 103, tag_name: "v2.43.0", draft: false, prerelease: false, target_commitish: sha43, body: "Related Issue: #984" },
+        { id: 104, tag_name: "v2.41.1", draft: true, prerelease: true, target_commitish: sha41, body: "Related Issue: #985" },
+        { id: 105, tag_name: "v2.39.5", draft: true, prerelease: false, target_commitish: sha41, body: "Related Issue: #986" },
+        { id: 106, tag_name: "v2.44.0", draft: true, prerelease: false, target_commitish: sha41, body: "Related Issue: #987" },
+        { id: 107, tag_name: "v2.41.2", draft: true, prerelease: false, target_commitish: shaOther, body: "Related Issue: #988" },
+        { id: 108, tag_name: "v2.41.3", draft: true, prerelease: false, target_commitish: sha41, body: "Manual draft without tracking issue" },
+        { id: 109, tag_name: "v2.41.4", draft: true, prerelease: false, target_commitish: sha41, body: "Related Issue: #984" },
+      ],
+    });
+
+    expect(extractTrackingIssueNumber("Related Issue: #982, #958")).toBe(982);
+    expect(found).toEqual([
+      { id: 101, tagName: "v2.41.0", targetCommitish: sha41, issueNumber: 982 },
+      { id: 102, tagName: "v2.42.0", targetCommitish: sha42, issueNumber: 983 },
+    ]);
+  });
+
+  test("deletes superseded drafts and closes open tracking issues as not_planned without blocking on errors", () => {
+    const sha41 = "1111111111111111111111111111111111111111";
+    const sha42 = "2222222222222222222222222222222222222222";
+    const sha425 = "2525252525252525252525252525252525252525";
+    const sha43 = "3333333333333333333333333333333333333333";
+
+    const deleted = [];
+    const commented = [];
+    const closed = [];
+    const warnings = [];
+    const issues = {
+      982: { number: 982, state: "open" },
+      983: { number: 983, state: "closed" },
+      985: { number: 985, state: "open" },
+    };
+
+    const result = cleanupSupersededDraftReleases({
+      previousTag: "v2.40.0",
+      publishedTag: "v2.43.0",
+      publishedUrl: "https://github.com/tianma-if/edgeever/releases/tag/v2.43.0",
+      publishedSha: sha43,
+      trackingIssueNumber: 984,
+      listReleases: () => [
+        { id: 101, tag_name: "v2.41.0", draft: true, prerelease: false, target_commitish: sha41, body: "Related Issue: #982" },
+        { id: 102, tag_name: "v2.42.0", draft: true, prerelease: false, target_commitish: sha42, body: "Related Issue: #983" },
+        { id: 103, tag_name: "v2.42.1", draft: true, prerelease: false, target_commitish: sha425, body: "Related Issue: #985" },
+      ],
+      deleteRelease: (id) => {
+        if (id === 103) throw new Error("transient API error");
+        deleted.push(id);
+      },
+      isAncestor: () => true,
+      issueClient: {
+        getIssue: (number) => issues[number],
+        listComments: () => [],
+        comment: (number, body) => commented.push({ number, body }),
+        close: (number, reason) => closed.push({ number, reason }),
+      },
+      log: () => {},
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(deleted).toEqual([101, 102]);
+    expect(commented.map((entry) => entry.number)).toEqual([982, 985]);
+    expect(commented[0].body).toContain("<!-- edgeever-superseded-draft:v2.43.0:v2.41.0 -->");
+    expect(commented[0].body).toContain("[v2.43.0](https://github.com/tianma-if/edgeever/releases/tag/v2.43.0) (#984)");
+    expect(closed).toEqual([
+      { number: 982, reason: "not_planned" },
+      { number: 985, reason: "not_planned" },
+    ]);
+    expect(result.deletedDrafts).toEqual(["v2.41.0", "v2.42.0"]);
+    expect(result.closedIssues).toEqual([982, 985]);
+    expect(result.errors).toEqual(["delete Draft v2.42.1: transient API error"]);
+    expect(warnings).toHaveLength(1);
   });
 });

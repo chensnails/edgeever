@@ -1,12 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import Lightbox from "yet-another-react-lightbox";
-import Zoom from "yet-another-react-lightbox/plugins/zoom";
-import Thumbnails from "yet-another-react-lightbox/plugins/thumbnails";
-
-import "yet-another-react-lightbox/styles.css";
-import "yet-another-react-lightbox/plugins/thumbnails.css";
+import { DeferredToolLoading } from "./DeferredToolLoading";
 
 import {
   Paperclip,
@@ -27,23 +22,19 @@ import { formatDateTime } from "@/lib/utils";
 import { WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { isPdfAttachment, type ResourceListItem } from "@edgeever/shared";
-import { PdfViewer } from "@/components/pdf/PdfViewer";
+
 import { PdfThumbnail } from "@/components/pdf/PdfThumbnail";
 import { AttachmentFileIcon } from "@/components/attachments/AttachmentFileIcon";
 import { AppConfirmDialog } from "@/components/dialogs/ConfirmDialogs";
 import { ExecutionCenterButton } from "@/components/execution/ExecutionCenterButton";
 
-export const formatBytes = (bytes: number) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return "0 B";
-  }
+import { formatBytes } from "@/lib/format-bytes";
+import { RESOURCES_REFRESHED_EVENT, type ResourceListResult } from "@/lib/resource-summary-cache";
 
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / 1024 ** exponent;
+const PdfViewer = lazy(() => import("@/components/pdf/PdfViewer").then((module) => ({ default: module.PdfViewer })));
+const AssetLightbox = lazy(() => import("./AssetLightbox").then((module) => ({ default: module.AssetLightbox })));
 
-  return `${exponent === 0 ? value.toFixed(0) : value.toFixed(value >= 10 ? 1 : 2)} ${units[exponent]}`;
-};
+export { formatBytes } from "@/lib/format-bytes";
 
 const DOCUMENT_MIME_TYPES = new Set([
   "application/pdf",
@@ -87,6 +78,16 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
     queryKey: ["resources"],
     queryFn: () => repository.listResources(),
   });
+
+  useEffect(() => {
+    const handleResourcesRefreshed = (event: Event) => {
+      const refreshed = (event as CustomEvent<ResourceListResult>).detail;
+      if (!refreshed) return;
+      queryClient.setQueryData(["resources"], refreshed);
+    };
+    window.addEventListener(RESOURCES_REFRESHED_EVENT, handleResourcesRefreshed);
+    return () => window.removeEventListener(RESOURCES_REFRESHED_EVENT, handleResourcesRefreshed);
+  }, [queryClient]);
 
   const resources = resourcesQuery.data?.resources ?? [];
   const summary = resourcesQuery.data?.summary ?? {
@@ -219,6 +220,12 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
               <span>{t("assets.fileCount", { count: summary.totalCount })}</span>
               <span>•</span>
               <span>{t("assets.imageCount", { count: summary.imageCount })}</span>
+              {summary.totalCount > resources.length ? (
+                <>
+                  <span>•</span>
+                  <span>{t("assets.showingRecentCount", { count: resources.length })}</span>
+                </>
+              ) : null}
             </p>
           </div>
         </div>
@@ -500,26 +507,29 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
 
       {/* Lightbox Viewer */}
       {lightboxIndex !== null && (
-        <Lightbox
-          index={lightboxIndex}
-          slides={slides}
-          open={lightboxIndex !== null}
-          close={() => setLightboxIndex(null)}
-          plugins={[Zoom, Thumbnails]}
-        />
+        <Suspense fallback={<DeferredToolLoading />}>
+          <AssetLightbox
+            index={lightboxIndex}
+            slides={slides}
+            open={lightboxIndex !== null}
+            close={() => setLightboxIndex(null)}
+          />
+        </Suspense>
       )}
       {pdfPreview ? (
-        <PdfViewer
-          key={pdfPreview.id}
-          url={pdfPreview.url}
-          label={pdfPreview.filename || pdfPreview.id}
-          filename={pdfPreview.filename || undefined}
-          byteSize={pdfPreview.byteSize}
-          fullscreen
-          onRequestClose={() => setPdfPreview(null)}
-          onPrevious={pdfResources.length > 1 ? showPreviousPdf : undefined}
-          onNext={pdfResources.length > 1 ? showNextPdf : undefined}
-        />
+        <Suspense fallback={<DeferredToolLoading />}>
+          <PdfViewer
+            key={pdfPreview.id}
+            url={pdfPreview.url}
+            label={pdfPreview.filename || pdfPreview.id}
+            filename={pdfPreview.filename || undefined}
+            byteSize={pdfPreview.byteSize}
+            fullscreen
+            onRequestClose={() => setPdfPreview(null)}
+            onPrevious={pdfResources.length > 1 ? showPreviousPdf : undefined}
+            onNext={pdfResources.length > 1 ? showNextPdf : undefined}
+          />
+        </Suspense>
       ) : null}
       {deleteTarget ? (
         <AppConfirmDialog

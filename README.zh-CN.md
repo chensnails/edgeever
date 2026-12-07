@@ -3,30 +3,37 @@
     <img src="assets/brand/edgeever-icon.svg" alt="EdgeEver Logo" width="48" align="absmiddle" /> EdgeEver
   </h1>
   <p>
-    <b>开源、原生支持 AI、可自由部署的自托管知识库与「印象笔记」替代方案</b>
+    <b>AI 原生笔记应用与印象笔记 / Obsidian 替代方案。支持全平台瞬时同步、多形态富笔记（多维表格、白板、思维导图、图表、海报）、外部连接器、网页剪藏与原生 MCP。Cloudflare 100% 免费托管或 Docker 自托管。</b>
   </p>
   <p>
     <a href="https://github.com/tianma-if/edgeever/stargazers"><img src="https://img.shields.io/github/stars/tianma-if/edgeever?style=social" alt="GitHub Stars" /></a>
     <a href="https://github.com/tianma-if/edgeever/network/members"><img src="https://img.shields.io/github/forks/tianma-if/edgeever?style=social" alt="GitHub Forks" /></a>
+    <a href="https://github.com/tianma-if/edgeever/releases"><img src="https://img.shields.io/github/downloads/tianma-if/edgeever/total?style=social&amp;logo=github&amp;label=Release%20Downloads" alt="GitHub Release 附件下载量" /></a>
     <a href="https://github.com/tianma-if/edgeever/pkgs/container/edgeever"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Ftianma-if%2Fedgeever%2Fedgeever&query=downloadCount&style=social&logo=docker&label=Docker%20Pulls" alt="Docker Pulls" /></a>
     <a href="https://www.producthunt.com/products/edgeever?utm_source=other&utm_medium=social"><img src="https://img.shields.io/badge/Product%20Hunt-ea532a?style=social&logo=product-hunt" alt="Product Hunt" /></a>
     <a href="https://hellogithub.com/repository/tianma-if/edgeever" target="_blank"><img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=150fee4403f6433880bda91e9576ac06&claim_uid=TWNAjisURpnhL1l&theme=small" alt="Featured｜HelloGitHub" /></a>
     <a href="#赞助与支持"><img src="https://img.shields.io/badge/Sponsor-支持项目-ea4aaa?logo=github-sponsors" alt="赞助与支持" /></a>
   </p>
   <p>
-    <b>简体中文</b> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.md">English</a> | <a href="README.ja.md">日本語</a> | <a href="README.pl-PL.md">Polski</a>
+    <a href="https://trendshift.io/repositories/82131" target="_blank"><img src="https://trendshift.io/api/badge/repositories/82131" alt="tianma-if/edgeever | Trendshift" width="250" height="55" /></a>
+  </p>
+  <p>
+    <b>简体中文</b> | <a href="docs/readme/README.zh-TW.md">繁體中文</a> | <a href="README.md">English</a> | <a href="docs/readme/README.es.md">Español</a> | <a href="docs/readme/README.de.md">Deutsch</a> | <a href="docs/readme/README.fr.md">Français</a> | <a href="docs/readme/README.ja.md">日本語</a> | <a href="docs/readme/README.pl-PL.md">Polski</a> | <a href="docs/readme/README.ru.md">Русский</a> | <a href="docs/readme/README.vi.md">Tiếng Việt</a>
   </p>
   <p>
     <a href="#wechat-group"><img src="assets/readme/community/wechat.svg" alt="WeChat" width="16" height="16" align="absmiddle" /> 微信交流群</a> &nbsp;|&nbsp;
     <a href="https://demo.edgeever.org">🌐 在线演示</a> &nbsp;|&nbsp;
-    <a href="#客户端下载">📱 客户端下载</a> &nbsp;|&nbsp;
-    <a href="#features">核心特性与场景</a>
+    <a href="https://github.com/users/tianma-if/projects/1">🗺️ 路线图</a> &nbsp;|&nbsp;
+    <a href="#全平台客户端与浏览器插件">📱 客户端与插件下载</a> &nbsp;|&nbsp;
+    <a href="#features">核心功能与场景矩阵</a> &nbsp;|&nbsp;
+    <a href="docs/note-migration-guide.md">📥 第三方笔记迁入</a>
+  </p>
+  <p align="center">
+    <img src="assets/readme/edgeever-hero-v8.png" alt="EdgeEver 产品工作区预览" width="800" />
   </p>
 </div>
 
-
-
-EdgeEver 是一款现代化的开源笔记与个人知识库工作区。它为你找回经典印象笔记的三栏高效体验，同时具备完全开放的数据架构与原生 AI Agent 联动能力，让个人知识沉淀更轻量、更自由。
+EdgeEver 是一款现代化的开源笔记与个人知识库工作区。它保留经典高效的三栏工作区体验（目录树 · 笔记列表 · 编辑写作），同时具备完全开放的数据架构与原生 AI Agent 联动能力，让个人知识沉淀更轻量、更自由。
 
 > 💡 **终身免服务器，100% 免费**
 > EdgeEver 可以免费运行在 Cloudflare 配额内，无需购买或维护服务器；希望使用 VPS、NAS 或家庭服务器的用户，也可以通过 Docker 部署同一套应用。
@@ -35,14 +42,16 @@ EdgeEver 是一款现代化的开源笔记与个人知识库工作区。它为�
 
 ## 为什么做 EdgeEver
 
-很多长期使用**印象笔记**的用户，核心需求只是一个**可靠、开放、响应迅速**的个人知识库。然而，当下的主流方案都各有痛点：
+很多**笔记与个人知识库**的用户，核心需求只是一个**可靠、开放、响应迅速**的个人知识库。然而，当下的主流方案都各有痛点：
 
-* **印象笔记**：我用了近 10 年、感情最深的笔记产品。然而随着它演进为全功能商业套件，广告与附加功能渐多，系统开销也随之走高；加之免费版配额收紧、高级 AI 订阅昂贵，且难以灵活接入现代自托管与私有 AI 工作流。
-* **Obsidian**：Markdown 开放，核心闭源；官方同步收费，第三方同步繁琐；纯本地文件依赖遍历扫描，当笔记积累到数千上万条或加载复杂插件后，冷启动与全库检索明显卡顿迟缓；图片与附件与文本混存，仓库体积极易膨胀导致移动端同步缓慢，且删笔记后残留附件难清理；对于“随时随地随手记”的轻量场景来说偏重。
+* **印象笔记**：拥有最无感、最丝滑的多端云同步体验。然而随着它演进为全功能商业套件，广告与附加功能渐多，系统开销也随之走高；加之免费版配额收紧、高级 AI 订阅昂贵，且难以灵活接入现代自托管与私有 AI 工作流。
+* **Obsidian**：Markdown 开放，核心闭源；官方同步按容量与库数量持续订阅收费，第三方同步（iCloud / WebDAV / Git 等）繁琐且易冲突，受限于纯本地文件目录的同步机制与移动端后台限制，难以像云原生笔记那样丝滑无感同步（且缺少完整 Web 端）；依赖本地遍历扫描，笔记上千或插件增多后冷启动与检索明显卡顿；附件混存易膨胀、拖慢移动同步且删后难清理；缺少云端开箱即用、可供跨端 AI Agent 随时直连读写的 Remote MCP；加之类似 IDE 的交互与插件折腾生态上手门槛较高，对于习惯传统云笔记“开箱即用、随时随地随手记”的用户来说明显偏重。
+* **Joplin**：老牌开源三栏笔记，但界面观感与编辑交互仿佛还停留在十几年前，缺乏现代软件的精致与流畅感；官方高速同步（Joplin Cloud）需付费订阅，免费同步若走 WebDAV 或网盘，受限于逐文件轮询，笔记与附件增多后（尤其在移动端）同步缓慢，而自建 Joplin Server 又必须自备服务器维护，缺少零成本 Serverless 方案；此外它没有可在浏览器即开即用的完整 Web 工作区，也缺乏原生 AI Agent（MCP/ACP）与多模态知识形态。
 * **Memos / Flomo 等轻量笔记**：虽然简单好用，但流式卡片布局与习惯了经典“三栏工作流”的用户有着天然的交互习惯差异。
-* **思源笔记等块级知识库**：功能深厚且支持开源自托管，但全面的“块级（Block）”架构使得日常随手记录与连续排版书写的心智负担偏重；且缺少零服务器成本的 Serverless 部署形态，多端同步主要依赖官方付费订阅，或需额外付费解锁 S3/WebDAV 同步特性并自备存储。
+* **思源笔记**：功能深厚且支持开源自托管，但 UI 交互更贴近 Obsidian 式的重度知识库而非传统商业云笔记的直觉三栏体验，全面的“块级（Block）”架构也使得日常随手记录与连续排版书写的心智负担偏重；且缺少零服务器成本的 Serverless 部署形态，多端同步主要依赖官方付费订阅，或需额外付费解锁 S3/WebDAV 同步特性并自备存储。
+* **AFFiNE**：主打文档与无限白板融合，堪称开源界的“重型航空母舰”；但多数个人用户日常要的其实是一台随叫随到、零油费、极其顺手的“电摩”。它与上面提到的思源笔记存在类似的日常使用负担，且白板形态不利于纯 Markdown 迁移；同步上，官方免费云受容量、单文件大小与版本历史等配额限制，扩容需付费订阅，自建则需运维 PostgreSQL、Redis 等多服务栈。
 
-**EdgeEver 恰好填补了这一空白**：整栈开源，云同步与自托管都可自行部署；同时保留经典三栏布局与流畅排版，万条笔记常驻依然轻盈丝滑，原生支持接入 AI Agent，部署维护零门槛、零费用。
+**EdgeEver 恰好填补了这一空白**：整栈开源，提供真正**零感知、低延迟的多端瞬时云同步**，且全部服务均可免费自托管；同时保留经典三栏布局与流畅排版，万条笔记常驻依然轻盈丝滑，原生支持接入 AI Agent，部署维护零门槛、零费用。
 
 ## 在线演示
 
@@ -50,7 +59,9 @@ EdgeEver 是一款现代化的开源笔记与个人知识库工作区。它为�
 
 公开演示环境会在每天凌晨 3:00（北京时间）自动重置并恢复示例笔记，请不要保存私密内容。
 
-## 客户端下载
+## 全平台客户端与浏览器插件
+
+### 客户端下载
 
 <p>
   <a href="https://github.com/tianma-if/edgeever/releases/latest"><img src="assets/readme/platforms/macos.svg" alt="下载 macOS 客户端" width="40" height="40" /></a>&nbsp;&nbsp;
@@ -62,35 +73,35 @@ EdgeEver 是一款现代化的开源笔记与个人知识库工作区。它为�
 
 > iOS 客户端需要使用非中国大陆区 Apple ID 下载。
 
+### 浏览器网页裁剪插件
+
+<p>
+  <a href="https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/chrome/chrome.svg" alt="为 Google Chrome 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>&nbsp;&nbsp;
+  <a href="https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/edge/edge.svg" alt="为 Microsoft Edge 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>&nbsp;&nbsp;
+  <a href="https://addons.mozilla.org/zh-CN/firefox/addon/edgeever-web-clipper/"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/firefox/firefox.svg" alt="为 Firefox 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>
+</p>
+
+- 支持提取网页正文为纯净 Markdown，或划选文字与图片、框选网页区域精准保存，直传自托管实例；保存后可在弹窗中直接调整目标笔记本与标签。
+- 深度适配 20+ 主流平台的结构化剪藏：覆盖社交（X、小红书、Instagram、微信公众号、即刻、豆瓣、Threads、Bluesky）、社区与资讯（知乎、Reddit、GitHub、Discourse 论坛、V2EX、Hacker News、Medium、Substack）、云文档（飞书 / Lark）、音视频与播客（Bilibili、YouTube、小宇宙）等。
+
 <a id="features"></a>
-## 核心特性与场景
+## 核心功能与场景矩阵
 
-从跨渠道内容捕获到深度知识表达与业务协作，EdgeEver 为个人与团队提供了高效流畅的端到端工作流：
+一站式连接「灵感捕获 · 深度创作 · 知识沉淀」的全能工作区（👉 **[查看 20 个实机案例演示与最佳实践](docs/best-practices.zh-CN.md)**）：
 
-### 全渠道剪藏与多媒体沉淀
-- **跨平台一键剪藏**：浏览器插件支持[小红书画廊](docs/best-practices.zh-CN.md#2-小红书图文笔记一键剪藏)、[X (Twitter) 推文与引用](docs/best-practices.zh-CN.md#3-x-twitter-推文与引用一键剪藏)、[知乎问答](docs/best-practices.zh-CN.md#4-知乎回答与文章一键精准剪藏)、[Reddit 讨论帖](docs/best-practices.zh-CN.md#5-reddit-讨论帖一键剪藏)与 [GitHub 仓库](docs/best-practices.zh-CN.md#8-github-开源仓库信息一键剪藏)（更多社媒平台深度适配敬请期待）；手机端通过系统分享一键转存[全网图片](docs/best-practices.zh-CN.md#9-移动端社媒图片一键转存笔记)与[微信公众号文章](docs/best-practices.zh-CN.md#10-手机端一键剪藏微信公众号文章)。
-- **微信聊天记录完整归档**：macOS 端支持在微信中将聊天记录「转发到其他应用 → EdgeEver」，一键整段导入为结构化笔记，完整保留发言人、时间轴、引用回复及微信表情，图片自动内嵌，视频与文件自动转为笔记附件。详见[微信聊天记录一键归档与整理](docs/best-practices.zh-CN.md#1-微信聊天记录一键归档与整理)。
-- **通用文件附件与端侧图片压缩**：支持轻松上传并插入 PDF、Office 文档、压缩包及音视频等各种附件，分片上传与流式处理安全支持最大 1 GiB 附件；图片上传前在浏览器端静默完成压缩，常见截图与大图精简 50%-90% 体积，加载更迅速、存储更省心。
+| 模块 | 核心功能与特性 |
+| :--- | :--- |
+| **写作、整理与检索** | • **沉浸式双模编辑器**：可调三栏工作区与桌面端多窗口独立开篇，富文本与 Markdown 瞬时切换，内置笔记模板库、数学与化学公式、代码高亮、大纲折叠记忆与悬浮预览、版本历史回溯<br>• **自定义排版**：支持按笔记本或单篇定制封面、章节导航、正文主题配色、拍立得画框与字号行距<br>• **多层级目录与中文分词检索**：无限层级目录树、标签体系、拖拽排序与批量合并/移动，配合服务端及客户端离线镜像中文分词、宽松匹配与历史过滤<br>• **大附件断点续传与本机编辑回存**：支持笔记内预览 PDF 与 Word 文档；桌面端可用本机软件直接编辑附件并自动回存；支持全端图片智能压缩（保护长截图清晰度）与 5 MiB 分片断点续传上传（最大 1 GiB） |
+| **多形态富笔记与可视化** | • **AI 多维表格与公开表单**：一句话生成结构化业务表（支持多命名视图、多条件筛选、多字段排序、单元格链接直达与 CSV / XLSX 导入），一键发布免登录外链收集表单<br>• **原生白板笔记（Excalidraw）**：内置无限画布自由手绘与图示白板，自动保存并支持导出 PNG、SVG 与 `.excalidraw`<br>• **AI 思维导图与架构图表**：支持交互式思维导图与 Mermaid 流程图、时序图、架构图实时渲染及 AI 对话生成<br>• **AI 智能信息图与画布海报**：对话式一键生成时间线、对比矩阵、四象限图等结构化视觉图表；内置原生画布海报笔记，双击即改封面与社交视觉卡片 |
+| **全渠道采集、连接与迁移** | • **浏览器剪藏与 20+ 平台适配**：支持网页正文提取、划选图文、区域框选及保存后改笔记本/标签，深度适配小红书、X、Instagram、知乎、Reddit、GitHub、Discourse、飞书云文档、Bilibili、YouTube 等<br>• **外部连接器**：原生对接 Notion 与飞书 / Lark 云文档（定时双向同步），以及桌面端 IMAP 邮箱按规则增量拉取，笔记自动标注来源徽标；更多连接器持续扩展中，欢迎提交 PR 共建<br>• **移动端分享、桌面截图与微信归档**：手机系统分享转存图片与公众号文章；桌面端全局快捷键框选截图直存；合并转发微信聊天记录一键转为保留时间轴、引用与多媒体的结构化笔记<br>• **第三方笔记与电子表格一键迁入**：图形界面原生导入印象笔记、Obsidian、Notion、思源笔记、flomo、Joplin、Markdown 目录及 CSV / XLSX 工作表（转为多维表格），完整保留层级与附件 |
+| **排版分发与知识共享** | • **独立知识库站点与实例内共享**：一键将整个笔记本发布为带目录树导航的独立静态站点（支持密码保护）；同一实例内支持向其他成员账号只读共享单篇笔记或整本笔记本<br>• **单篇笔记外链分享**：支持自定义短链、访问密码、有效期、阅读统计、折叠大纲、二维码下载与 Raw Markdown 直链<br>• **带排版复制**：保留当前排版样式与图片，可直接粘贴到微信公众号、知乎、X 文章、博客等编辑器<br>• **高颜值长图与多格式导出**：内置多款质感长图主题与 Monogram 头像，支持导出高清长图、代码卡片及标准 MD / HTML / PDF |
+| **AI 与 Agent 协同** | • **伴随式 AI 助手与 BYOK**：侧边栏选区/全文总结、润色、翻译与超长文自动分段续写；兼容 OpenAI、Anthropic、Gemini 等协议并支持输出预算控制<br>• **原生 Agent 协议（MCP & ACP）**：内置 Remote MCP（支持全局或按笔记本白名单精细化授权、默认 Markdown 读写、附件预签名上传原子绑定及外部连接器管理）；桌面端内置 ACP 直接唤起 Codex、Claude Code、Antigravity、CodeBuddy、WorkBuddy 协同创作<br>• **AI 音视频语音转文字**：客户端提取音轨并自动切片，直连 OpenAI 兼容语音模型转写并一键插入笔记 |
+| **插件与主题生态** | • **社区插件市场与跨端同步**：支持从官方/社区市场、GitHub 仓库或 Manifest 地址一键安装，已装插件与主题在 Web 与桌面端间自动同步<br>• **全能力插件 API（`@edgeever/plugin-api`）**：开放笔记/模板/附件读写、编辑器与内嵌块（Embeds）交互、自定义面板（Panels）与全局命令、内置 AI 调用及桌面定时任务<br>• **无代码主题**：支持纯声明式 JSON 主题包定制界面与富文本代码块样式（桌面多窗口自动同步） |
+| **多端同步与自托管底座** | • **全平台瞬时同步、离线优先与多语言**：覆盖 Web / macOS / Windows / Linux / iOS / Android 且无设备数限制，内置 9 种界面语言；断网流畅写作、联网增量同步，基于 SQLite 与无损 ZIP 导入导出<br>• **零成本 Serverless 与 Docker 自托管**：100% 运行于 Cloudflare 免费配额（约 15 万条短笔记与 5 万张图片），或使用同一套代码在私有 VPS / NAS 上通过 Docker 一键部署<br>• **存储扩展与第三方图床**：实例支持挂载 S3 兼容对象存储（OSS）；支持桌面端 PicGo / PicList 及网页与桌面端 CloudFlare ImgBed 图床直传<br>• **桌面端自动灾备与企业级安全**：本地定时备份（多快照、可选 `.edgeever.enc` 密码加密与 WebDAV 异地同步，形成本地 + 服务端 + 异地三保险）；单实例多账号空间隔离与成员只读共享、防暴力破解限流、TOTP 2FA 与会话管理 |
 
-### 智能可视化与多维数据协作
-- **全类型可视化图表与专业信息图**：告别外部绘图软件，借助伴随式 AI 助手自然语言一句话生成可交互编辑的[思维导图、流程图与架构图](docs/best-practices.zh-CN.md#11-ai-对话一键生成思维导图流程图与架构图)（详见[可视化图表笔记设计说明](docs/visual-diagram-notes.zh-CN.md)，原生支持 Mermaid 代码块渲染）；内置丰富模板库，一键生成精美专业的[全类型可视化信息图（时间线、对比图、象限矩阵等）](docs/best-practices.zh-CN.md#12-ai-智能生成专业信息图时间线对比图架构图等)。
-- **AI 多维表格与在线收集表单**：自然语言一句话按需搭建[任意业务场景多维表格](docs/best-practices.zh-CN.md#13-借助右侧-ai-助手一句话生成多维表格)（如项目管理、选题库、人事资产等），自动推断单选标签、日期等字段类型并预置真实示例数据；支持一键开启无需登录的[对外公开在线收集表单](docs/best-practices.zh-CN.md#14-多维表格一键生成在线公开收集表单)，用户填报数据实时沉淀入库。
-- **双视图编辑与空间组织**：桌面端支持在富文本与 Markdown 源码视图之间自由切换；经典三栏布局与一键专注模式，无限层级笔记本，支持笔记批量合并/移动与拖拽排序；提供自动版本回溯与带密码保护的公开笔记分享。
+## 不只是笔记
 
-### 创作者排版与一键分发
-- **微信公众号一键排版与复制**：专为中文创作者设计，支持将笔记一键转换为带行内样式的公众号美化格式，[一键复制内联富文本到微信公众号](docs/best-practices.zh-CN.md#6-一键复制笔记到微信公众号排版)后台直接粘贴发布，告别第三方排版工具。
-- **高颜值长图分享与多格式导出**：任意笔记均可一键[分享为精美长图海报](docs/best-practices.zh-CN.md#7-ai-rss-智能订阅日报与精美长图分享)，内置 8 款主题风格、自定义字体与卡片版式，优雅分发至社交媒体；支持单篇笔记独立便捷导出为 Markdown、HTML 或 PDF。
-- **AI RSS 智能订阅日报**：内置官方 AI RSS 订阅插件，自动定时聚合行业资讯与博客源，AI 过滤噪音并生成结构严谨、重点清晰的精炼日报笔记。
-
-### 原生 AI Agent 与开放生态
-- **原生 Agent 协议深度互联（MCP & ACP）**：内置 MCP（Model Context Protocol）协议，支持外部 AI Agent 直接读取与整理笔记；桌面端支持通过 ACP（Agent Client Protocol）协议直接调用本机运行的 AI Agent（如 Codex、Antigravity、Claude Code、WorkBuddy 等）协同创作。
-- **接入自有模型与开放插件 API**：支持添加多个 OpenAI、Anthropic、Gemini 兼容服务与第三方中转平台，在伴侣侧边栏与编辑器中随时对全文或选区进行智能总结、提炼、翻译与润色；提供丰富的[插件开发 API](docs/plugin-development.zh-CN.md)自由扩展功能。
-
-### 开放架构、全端体验与安全基座
-- **自由部署与数据无围墙**：既可免费运行于 Cloudflare Serverless（个人免费额度约容纳 15 万条短笔记与 5 万张图片），也可通过 Docker 部署到 VPS、NAS 或家庭服务器（轻松承载百万级笔记与海量图片）；基于标准 SQLite 存储，提供 REST API、CLI 接口与无损 ZIP 档案导出导入，数据完全自主不设围墙。
-- **全平台覆盖与稳定安全**：官方覆盖 Web、[Android](https://play.google.com/store/apps/details?id=org.edgeever.mobile)、[macOS](https://github.com/tianma-if/edgeever/releases)、[Windows](https://github.com/tianma-if/edgeever/releases/latest)、[Linux](https://github.com/tianma-if/edgeever/releases/latest) 及 [iOS](https://apps.apple.com/us/app/edgeever/id6792625631)（网页裁剪插件支持 [Chrome](https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo)、[Edge](https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo) 和 [Firefox](https://addons.mozilla.org/zh-CN/firefox/addon/edgeever-web-clipper/)），自托管多端同步无设备数量限制；桌面端轻快省内存，支持离线草稿与同步队列、服务端防暴力破解限流保护，以及多账号空间数据隔离。
-
-👉 查看全部 14 个实机演示与操作效果：**[完整场景与最佳实践指南](docs/best-practices.zh-CN.md)**
+除了作为个人笔记与知识库，EdgeEver 也可以直接作为 **AI 自动化内容创作的底座** 使用。借助原生 MCP / ACP、外部连接器（Notion、飞书文档、IMAP 邮箱）、开放插件机制（支持定时任务与内置 AI 调用）、多形态富笔记（文档、多维表格、白板、图表、信息图、海报）及全渠道采集分发能力，你可以用 AI Agent 或插件串联起「素材沉淀 → 自动生成 → 人工审校 → 一键发布」的完整内容工作流。
 
 ## 部署
 
@@ -100,44 +111,60 @@ Cloudflare 在线部署可以选择以下两种方式之一：
 
 ### 方案一：交给 AI Agent 部署（推荐）
 
-将下方提示词直接复制发送给 AI Agent（如 Codex、Claude、Cursor、WorkBuddy、Antigravity、OpenClaw、Hermes Agent 等）。执行过程中，如需访问 GitHub 或 Cloudflare，请确认权限范围并按提示完成授权。
+将下方提示词直接复制发送给 AI Agent（如 Codex、Claude Code、DeepSeek Harness、WorkBuddy、Antigravity 等）。执行过程中，如需访问 GitHub 或 Cloudflare，请确认权限范围并按提示完成授权。
 
 ```text
 请全程通过 GitHub 和 Cloudflare 在线部署 EdgeEver：
 1. Fork https://github.com/tianma-if/edgeever。
 2. 在 Cloudflare 中创建 D1 `edgeever` 与 R2 `edgeever-resources`。
-3. 在 Workers & Pages 中从 Fork 的 `main` 分支创建名为 `edgeever` 的 Worker。
-   使用仓库根目录，保留 Cloudflare Workers Builds 的默认部署命令，确认其 API Token
-   具备 D1 读取和编辑权限，然后保存并部署。
-4. Worker 创建后，设置运行时 Secret `EDGE_EVER_AUTH_PASSWORD`，值为用户指定的密码
-   （建议至少 32 个字符）。管理员用户名默认为 `admin`；如需自定义，请在再次构建前
-   设置 Workers Builds 构建变量 `EDGE_EVER_AUTH_USERNAME`。
-5. 再次构建，验证 `/api/health` 和 `/api/openapi.json`，再用该管理员
-   用户名和密码验证登录。
-6. 启用并手动运行一次名为 `Update deployed EdgeEver` 的 GitHub Actions 工作流，
-   以便后续自动同步正式版本，持续获得 EdgeEver 的功能更新和问题修复。
+3. 在 Workers & Pages 中选择「Start with Hello World!」，创建并部署名为 `edgeever` 的占位 Worker。
+   此时暂不连接 Git 仓库。
+4. 在该 Worker 的 Settings → Variables and Secrets 中添加运行时 Secret
+   `EDGE_EVER_AUTH_PASSWORD`，值为用户指定的登录密码（建议至少 32 个字符），并点击 Deploy。
+   管理员用户名默认为 `admin`。
+5. 确认 Secret 已部署后，在该 Worker 的 Settings → Builds → Connect 中连接 Fork 的
+   `main` 分支。
+6. 在该 Worker 的 Settings → Builds → API token 中选择或创建用于部署的
+   Cloudflare API Token，并确保它具备目标账户的 D1 读取和编辑权限。
+7. 在 Fork 的 GitHub 仓库中进入 Actions → Update deployed EdgeEver，按提示启用工作流，
+   选择 `main` 分支并点击 Run workflow。在 Cloudflare 确认对应构建成功、部署完成后，验证 `/api/health` 和 `/api/openapi.json`，
+   再用管理员用户名和密码验证登录。
+   后续由该工作流自动同步正式版本，持续获得功能更新和问题修复。
 ```
 
 > 详细约定与要求请查看：[AI Agent 在线部署约定](docs/agent-deploy-cloudflare.zh-CN.md)。
 
 ### 方案二：手动在线部署
 
-仅需在网页端完成 6 步配置：
+<details>
+<summary>📖 展开查看：网页端 7 步手动部署流程</summary>
+
+请严格按以下顺序，在网页端完成 7 步配置：
 
 1. **Fork 仓库**：在 GitHub 点击右上角 **Fork**，将项目 Fork 到您的个人账户下。
 2. **创建 Cloudflare 资源**：创建 D1 `edgeever` 与 R2 `edgeever-resources`。
-3. **导入并配置项目**：在 Cloudflare **Workers & Pages** 中从 Fork 的 `main` 分支创建名为 `edgeever` 的 Worker。使用仓库根目录，保留由 Cloudflare 在线执行的 Workers Builds 默认部署命令，并确认其 API Token 具备 D1 读取和编辑权限。binding 由部署命令生成，不要修改 Fork 中的文件。
-4. **准备管理员密码**：准备管理员登录密码，建议至少 32 个字符。Worker 创建后，将它保存为运行时 Secret `EDGE_EVER_AUTH_PASSWORD`。
-5. **首次构建与验证**：保存并部署会创建 Worker 并启动构建。如因缺少管理员 Secret 而失败，添加第 4 步的运行时 Secret 后重试。管理员用户名默认为 `admin`；如需使用其他用户名，请在重试构建前设置 Workers Builds 构建变量 `EDGE_EVER_AUTH_USERNAME`。部署完成后访问 `/api/health`，确认返回 `200`，再用配置的管理员用户名和密码登录。
-6. **启用自动更新**：进入 Fork 的 **Actions** 标签页，点击 **I understand my workflows, go ahead and enable them**，然后手动运行一次 **Update deployed EdgeEver**，确保后续能够自动获得正式版本的功能更新与修复。
+3. **创建 Worker**：在 Cloudflare Workers & Pages 中打开 Create application，选择「Start with Hello World!」，创建并部署名为 `edgeever` 的占位 Worker。此时暂不连接 Git 仓库。
+4. **设置管理员密码**：在该 Worker 的 Settings → Variables and Secrets 中，选择 Secret 类型，添加 `EDGE_EVER_AUTH_PASSWORD` 并点击 Deploy。值为您指定的登录密码，建议至少 32 个字符。完成后再连接 Fork。
+5. **连接 Fork**：在已有 Worker 的 Settings → Builds → Connect 中选择 Fork 和生产分支 `main`。
+6. **配置部署权限**：在该 Worker 的 Settings → Builds → API token 中选择或创建用于部署的 Cloudflare API Token，并确保它具备目标账户的 D1 读取和编辑权限。
+7. **构建并验证**：在 Fork 的 GitHub 仓库中进入 Actions → Update deployed EdgeEver，按提示启用工作流， 选择 `main` 分支并点击 Run workflow。在 Cloudflare 确认对应构建成功、部署完成后，确认 `/api/health` 返回 `200`，并验证登录。后续由该工作流自动同步正式版本，持续获得功能更新和问题修复。
 
 > 📖 包含具体参数与构建命令的详细步骤，请查看 [在线部署完整文档](docs/deploy-cloudflare-button.zh-CN.md)。
 
-> 💡 **域名与访问**：实例部署完成后，可以直接使用 Cloudflare 默认分配的 `*.workers.dev` 域名访问，也可以在 Worker 的 **Settings → Domains & Routes** 中绑定自己的自定义域名（强烈建议绑定自定义域名以保障国内直连稳定性并提升访问速度）。
+</details>
 
-> 💡 **Cloudflare R2 开通**：虽然 Cloudflare R2 存储提供了足够慷慨、在笔记场景中完全不会超量的[免费存储额度](https://developers.cloudflare.com/r2/pricing/#free-tier)，但需先开通 R2 subscription 并绑定付款方式。Cloudflare [官方支持](https://developers.cloudflare.com/billing/get-started/update-billing-info/#supported-payment-methods) 银联（UnionPay）、Visa、Mastercard 等银行卡，以及 PayPal、Apple Pay、Google Pay 等付款方式。
+<details>
+<summary>📌 查看 Cloudflare 部署须知（自定义域名绑定与 R2 免费额度）</summary>
+
+> **域名与访问**：实例部署完成后，可以直接使用 Cloudflare 默认分配的 `*.workers.dev` 域名访问，也可以在 Worker 的 **Settings → Domains & Routes** 中绑定自己的自定义域名（强烈建议绑定自定义域名以保障国内直连稳定性并提升访问速度）。
+>
+> **Cloudflare R2 开通**：虽然 Cloudflare R2 存储提供了足够慷慨、在笔记场景中完全不会超量的[免费存储额度](https://developers.cloudflare.com/r2/pricing/#free-tier)，但需先开通 R2 subscription 并绑定付款方式。Cloudflare [官方支持](https://developers.cloudflare.com/billing/get-started/update-billing-info/#supported-payment-methods) 银联（UnionPay）、Visa、Mastercard 等银行卡，以及 PayPal、Apple Pay、Google Pay 等付款方式。
+
+</details>
 
 ### 方案三：在 VPS 或 NAS 上使用 Docker
+
+Docker 与 Cloudflare 共用同一套前端、API 路由、业务服务、鉴权、MCP 实现和 migration。容器使用 SQLite，并支持本地文件或 S3 兼容附件存储，提供 `amd64` 与 `arm64` 镜像。详见[使用 Docker 部署 EdgeEver](docs/deploy-docker.zh-CN.md)和[自托管与 Docker 架构](docs/self-hosting-architecture.zh-CN.md)。
 
 使用 GitHub 托管的安装脚本和官方 GHCR 镜像：
 
@@ -153,59 +180,46 @@ curl -fsSL https://edgeever.org/install.sh | bash
 
 ---
 
-## 多账号登录
+## 进阶配置与管理
 
-部署完成后，单个实例支持多账号登录。
+### 数据导入导出与备份
 
-实例管理员可以在 **个人中心** -> **账号管理** 中创建、停用成员账号或重置密码。每个成员拥有完全隔离的个人空间，包括笔记本、笔记、附件、回收站、导入导出和 MCP Token 等。
+无论是日常数据备份、跨实例无缝迁移，还是从已有笔记平台迁入，EdgeEver 均提供完整可靠的数据流转方案：
 
-## 浏览器网页裁剪插件
+- **EdgeEver 原生备份与还原**：在应用内进入 **个人中心** -> **导入与导出**，可随时导出或导入 EdgeEver ZIP 档案包。解压后的 `notes/` 目录保留清晰的纯文本 Markdown 文件与附件，可直接用于本地归档或独立阅读；内部结构化元数据则支持在不同 EdgeEver 实例间无损全量还原。导入时保留目标实例的既有数据，同 ID 内容自动覆盖更新。
+- **桌面端定时自动备份与异地副本**：在桌面客户端的 **备份与导入** 设置中支持开启本地定时自动备份，可自定义备份目录、周期（每周 / 每月）与快照保留份数，内容有变更时自动生成标准 ZIP 或 `.edgeever.enc` 加密归档；同时支持配置 WebDAV 异地副本，每次本地备份完成后自动上传至 NAS 或兼容存储。
+- **第三方笔记与表格平滑迁入**：无论是通过 Web/桌面端图形界面原生一键导入（支持印象笔记/Evernote、Obsidian、Notion、思源笔记/SiYuan、flomo、Joplin、通用 Markdown 文件与目录，以及 CSV / XLSX 工作表转为多维表格笔记），还是借助 AI Agent (MCP) 协同迁入 Memos 等知识库，EdgeEver 均提供无缝、可验证的迁移能力。详见 [第三方笔记平滑迁入 EdgeEver 完整指南](docs/note-migration-guide.md)。
 
-<p>
-  <a href="https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/chrome/chrome.svg" alt="为 Google Chrome 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>&nbsp;&nbsp;
-  <a href="https://chromewebstore.google.com/detail/edgeever-web-clipper/gjadpfmanienmlofajibkfkkpfdkclgo"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/edge/edge.svg" alt="为 Microsoft Edge 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>&nbsp;&nbsp;
-  <a href="https://addons.mozilla.org/zh-CN/firefox/addon/edgeever-web-clipper/"><img src="https://raw.githubusercontent.com/alrra/browser-logos/58881b84c4d73adc03c06fa2c275a7abee02d935/src/firefox/firefox.svg" alt="为 Firefox 安装 EdgeEver 网页裁剪插件" width="36" height="36" /></a>
-</p>
+### AI 与 MCP 协议互联
 
-- **智能正文提取**：自动提取网页文章正文并转为纯净 Markdown，自动保留来源网址与剪藏时间。
-- **划选与右键剪藏**：选中局部文字或右键任意图片直接存为独立笔记，无需抓取整页冗余内容。
-- **社媒与社区深度剪藏**：深度适配 X (Twitter)、小红书、知乎、Reddit 与 GitHub，一键发送。
-- **自托管隐私直连**：剪藏内容直传个人自托管实例，不经过任何第三方服务器中转。
+在 **个人中心** -> **API / MCP** 中创建 API Token（支持全局只读/完全访问，或按笔记本白名单精细化授权）并一键复制 Remote MCP 配置，即可让 Claude Code、Codex、DeepSeek Harness、Antigravity 等 AI Agent 在授权范围内安全管理你的知识库。系统支持文本笔记（默认以 Markdown 读写，支持附件预签名上传并原子绑定）、图表笔记（思维导图、流程图与架构图）、多维表格笔记与原生海报笔记的完整增删改查；Agent 还可管理笔记本目录、标签、附件、历史版本、笔记模板、AI 指令，以及配置和触发 Notion、飞书文档等外部连接器同步。
 
-## 社区与反馈
+客户端配置、Token 权限、问题排查和 Agent 工作规则示例，请参阅 [在 MCP 客户端与 AI Agent 中使用 EdgeEver](docs/mcp-guide.zh-CN.md)。
 
-- Bug、功能建议和部署问题请优先提交 [GitHub Issues](https://github.com/tianma-if/edgeever/issues)，方便后续用户检索和复用解决方案。
-- 贡献代码前请阅读[贡献代码须知](CONTRIBUTING.zh-CN.md)。如果您的 Fork 同时用于部署 EdgeEver，请将 `main` 分支仅用于部署；从官方 `upstream/main` 新建独立分支，在该分支中同步上游、开发并提交 Pull Request，不要在部署用的 `main` 上开发或执行 Sync fork。
+> 💡 **场景启发：**
+> 让 AI 真正成为你的知识管家与创作外脑——不仅能将方案秒级生成为可交互的思维导图、流程图、架构图与多维表格，还能为 AI Agent 提供私有知识上下文。依托 EdgeEver 强大的富文本编辑与精美排版能力，AI 协同沉淀的不再是冰冷文本，而是结构工整、排版优雅、随时可一键分发的高品质知识资产。
 
-<hr>
+### 多账号登录、内部共享与存储管理
 
-<h3 id="wechat-group">微信交流群</h3>
+部署完成后，单个实例支持多账号登录与成员间只读共享。
 
-欢迎加入 EdgeEver AI 交流群，这里聚集了大量 Vibe Coding 与 AI 玩家。一起交流 EdgeEver 体验、AI Agent 实战落地、高性价比/免费 AI 资源及自动化工作流。
+实例管理员可以在 **个人中心** -> **账号管理** 中创建、停用成员账号或重置密码。每个成员默认拥有完全隔离的个人空间（包括笔记本、笔记、附件、回收站、导入导出和 MCP Token 等），同时可将单篇笔记或整本笔记本以只读方式共享给同实例的其他成员，在「与我共享」视图中统一浏览。系统同时提供直观的存储用量面板，可实时掌握实例整体与各账号的附件存储占用明细。
 
-> 扫描下方二维码或添加微信 `m1245207870`（备注“EdgeEver 进群”），群主将手动邀请入群。
+### 存储扩展与第三方图床
 
-<p align="center">
-  <img src="assets/wechat-group-qr.jpg" alt="微信联系人二维码" width="260" />
-</p>
+- **OSS 对象存储**：支持为实例接入兼容 S3 API 的对象存储，灵活扩展附件存储空间。
+- **PicGo / PicList 图床**：桌面端支持对接本地或远程 PicGo / PicList 服务，将图片上传至第三方或自建图床。
+- **CloudFlare ImgBed**：桌面端与网页端均支持直连自建 [CloudFlare ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed) 上传图片。
 
-## 插件与主题
+### 插件与个性化主题
 
-Web 与桌面端支持功能插件与个性化主题，可从官方市场、GitHub 或 Manifest 地址一键安装，并随工作区跨端同步。开发者可使用 `@edgeever/plugin-api` 扩展能力，详见[插件开发文档](docs/plugin-development.zh-CN.md)与[官方插件市场上架政策](docs/plugin-marketplace-policy.zh-CN.md)。
+Web 与桌面端支持功能插件与个性化主题，可从官方/社区市场（支持搜索、排序与通过 GitHub PR 一键提交上架）、GitHub 或 Manifest 地址一键安装，并随工作区跨端同步。开发者可使用 `@edgeever/plugin-api` 扩展能力或编写纯声明式 JSON 主题包，详见[插件开发文档](docs/plugin-development.zh-CN.md)与[官方插件市场上架政策](docs/plugin-marketplace-policy.zh-CN.md)。
 
-## 技术栈
+---
 
-- Bun workspace monorepo，包含 Web、API、官网与共享类型包。
-- 前端：Vite、React、React Router、TanStack Query，UI 基于 Tailwind CSS、shadcn/ui、Radix UI。
-- 编辑器：TipTap / ProseMirror，支持 Markdown；PWA 使用 vite-plugin-pwa、Workbox、Dexie。
-- Android App：`apps/mobile` 中的 Expo + React Native，采用 SQLite 本地存储与增量同步。
-- iOS App：`apps/ios` 中的原生 SwiftUI（iOS 17+），内置 TipTap EditorBundle、GRDB 本地镜像/outbox，界面与 Android 壳层对齐。
-- 原生桌面端：Electron + Rust sidecar，兼顾跨平台一致体验与高性能本地数据服务；基于 SQLite 支持离线编辑、联网后增量同步与本地备份。
-- 网页裁剪：Manifest V3、Mozilla Readability、Turndown，支持 Chrome、Microsoft Edge 与 Firefox。
-- 后端：一套基于 Hono/Zod 的业务应用，提供 REST API 与 Remote MCP；Cloudflare 使用 Workers/D1/R2，Docker 使用 Bun/SQLite/本地文件或 S3。
-- 官网：Astro 静态站点，位于 `apps/site`，可独立构建并部署到 Cloudflare Pages。
+## 开发者指南与贡献
 
-## 快速开始
+### 快速开始
 
 ```sh
 bun install
@@ -214,10 +228,27 @@ bun run dev
 
 本地开发默认自动登录，首次账号为 `owner` / `edgeever-local-dev`；测试登录页可主动退出登录。
 
-## 目录结构
+### 架构设计与技术栈
+
+#### 技术栈选型
+
+- Bun workspace monorepo，包含 Web、API、全端客户端、官网、连接器与插件 API 等共享包。
+- 前端：Vite、React、React Router、TanStack Query，UI 基于 Tailwind CSS、shadcn/ui、Radix UI。
+- 编辑器：TipTap / ProseMirror，支持 Markdown。
+- Android App：`apps/mobile` 中的 Expo + React Native，采用 SQLite 本地存储与增量同步。
+- iOS App：`apps/ios` 中的原生 SwiftUI（iOS 17+），内置 TipTap EditorBundle、GRDB 本地镜像/outbox，界面与 Android 壳层对齐。
+- 原生桌面端：Electron + Rust sidecar，兼顾跨平台一致体验与高性能本地数据服务；基于 SQLite 支持离线编辑、联网后增量同步与本地备份。
+- 网页裁剪：Manifest V3、Mozilla Readability、Turndown，支持 Chrome、Microsoft Edge 与 Firefox。
+- 后端：一套基于 Hono/Zod 的业务应用，提供 REST API 与 Remote MCP；Cloudflare 使用 Workers/D1/R2，Docker 使用 Bun/SQLite/本地文件或 S3。
+- 官网：Astro 静态站点，位于 `apps/site`，可独立构建并部署到 Cloudflare Pages。
+
+#### 目录结构
+
+<details>
+<summary>📁 展开查看：Monorepo 项目目录结构</summary>
 
 ```text
-apps/web          Vite + React 前端、PWA、离线草稿与同步队列
+apps/web          Vite + React 前端、离线草稿与同步队列
 apps/extension    Chrome/Edge/Firefox Manifest V3 网页裁剪插件
 apps/api          Cloudflare Worker + Hono API、MCP endpoint
 apps/mobile       Expo + React Native Android App
@@ -225,7 +256,16 @@ apps/ios          原生 SwiftUI iOS App（TipTap EditorBundle、GRDB）
 apps/desktop      Electron 桌面端壳层、preload bridge 与原生打包配置
 apps/site         Astro 官方网站，可独立部署
 packages/client   Web 与移动端共享的 API Client
-packages/shared   共享类型、Zod schema、TipTap / Markdown 内容转换
+packages/connectors
+                   外部连接器契约、注册表与 Notion / 飞书文档 / IMAP 适配器
+packages/image-host
+                   第三方图床上传适配（CloudFlare ImgBed 等）
+packages/plugin-api
+                   插件与主题开发 API 契约与 Manifest 辅助工具
+packages/public-network
+                   公网请求安全校验与网络策略模块
+packages/shared   共享类型、Zod schema、多语言字典、图片压缩与 TipTap / Markdown 转换
+packages/wrangler Cloudflare Wrangler CLI 工作区封装
 crates/desktop-sidecar
                    Rust sidecar，负责本地 SQLite、离线数据、备份与资源服务
 scripts           Wrangler 封装、密码 hash、CLI、MCP stdio bridge、Evernote ENEX 导入
@@ -235,50 +275,55 @@ docs              架构、迁移与部署文档
 wrangler.toml     Cloudflare Workers、Assets、D1、R2 配置
 ```
 
-## 内容格式
+</details>
 
-EdgeEver 同时保存三种内容形态：
+#### 数据存储模型
+
+EdgeEver 在数据库中同时保存三种内容形态，以兼顾编辑性能、开放性与全库检索效率：
 
 ```text
 content_json      TipTap/ProseMirror 文档，编辑器权威格式
-content_markdown  API、Agent、导入导出使用
-content_text      搜索、摘要和索引使用
+content_markdown  API、Agent、导入导出与外部生态消费格式
+content_text      全文搜索、摘要与快速索引使用
 ```
 
-请打开 **我的** -> **导入与导出**，导出或导入 EdgeEver ZIP。压缩包中的 `notes/` 目录可直接作为 Markdown 阅读和迁移，结构化数据则用于在 EdgeEver 实例之间完整恢复；导入时目标实例中的无关数据会保留，相同 EdgeEver ID 的内容会被覆盖。
+### 核心机制与设计决策
 
-## MCP
+- **全端静默压缩与长图保真**：为避免在 Serverless（如 Cloudflare Worker）上执行图片转码消耗计算额度，图片压缩统一放在 Web、桌面端、Android 与 iOS 客户端上传前完成（由 `packages/shared` 共享策略：PNG/JPEG/WebP/AVIF 转 WebP；常规图片最长边限制 2560px，宽高比大于 2.5 的长截图/宽图改为限制短边 2048px 与 16 MP 总像素以保护文字清晰度；跳过小于 100 KiB 的小图，无缩放且体积节省不足 15% 或压缩后未变小时保留原图）。服务端 REST API 与 MCP 接口直接入库客户端传输的原始内容。
+- **离线优先与同步时序**：Web 与桌面端会在用户停止编辑 30 秒后自动上传增量，并在前台页面可见时每 5 分钟拉取一次云端变更；窗口重聚焦或手动刷新时立即同步。开发者可在 [`apps/web/src/lib/workspace-refresh.ts`](apps/web/src/lib/workspace-refresh.ts) 中调整相关时序常量（`DEFERRED_MEMO_SYNC_DELAY_MS` 与 `BACKGROUND_WORKSPACE_REFRESH_INTERVAL_MS`）。
 
-在 **个人中心** -> **API / MCP** 中创建 API Token 并一键复制 Remote MCP 配置，即可让 Claude Code、Cursor、Antigravity、OpenClaw 等 AI Agent 在账号授权范围内安全管理你的知识库。系统支持文本笔记、图表笔记（思维导图、流程图与架构图）和多维表格笔记的完整增删改查，Agent 还可管理笔记本目录、标签、附件、历史版本、笔记模板与 AI 指令。
+### 参与代码贡献
 
-> 💡 **场景启发：**
-> 让 AI 真正成为你的知识管家与创作外脑——不仅能将方案秒级生成为可交互的思维导图、流程图、架构图与多维表格，还能为 AI Agent 提供私有知识上下文。依托 EdgeEver 强大的富文本编辑与精美排版能力，AI 协同沉淀的不再是冰冷文本，而是结构工整、排版优雅、随时可一键分发的高品质知识资产。
+我们非常欢迎社区贡献！贡献前请留意以下约定：
 
-## 图片压缩规则
+- 提交代码前请仔细阅读 [贡献代码须知](CONTRIBUTING.zh-CN.md)。
+- **分支与部署隔离**：如果您的 GitHub Fork 同时用于在线部署 EdgeEver，请将 `main` 分支严格保留为只读部署分支；请从官方 `upstream/main` 创建新分支进行功能开发并提交 Pull Request，严禁在部署用的 `main` 分支上直接修改代码或执行 Sync fork。
 
-图片压缩仅在 Web 端上传前执行，由设置页的“压缩笔记内图片”开关控制。启用后，浏览器会把 PNG、JPEG、WebP、AVIF 尝试压缩为 WebP，并将最长边限制在 `2560px` 以内；如果压缩结果不比原图小，则保留原图。
+---
 
-Cloudflare Worker 侧执行图片处理会消耗计算/图片处理额度，因此 EdgeEver 将图片压缩放在 Web 客户端完成；REST API 或 MCP 上传入口会按客户端提供的文件内容直接入库，不再由服务端自动压缩。
+## 社区与反馈
 
-## 高级对象存储
+- **问题反馈与功能建议**：遇到 Bug、功能建议或部署疑问，请优先提交 [GitHub Issues](https://github.com/tianma-if/edgeever/issues)，方便社区沉淀并检索解决方案。
 
-实例 Owner 可在**设置 → 高级设置 → OSS 对象存储**中配置兼容 S3 API 的对象存储。切换存储不会迁移或影响已有附件。
+<hr>
 
-## 导入与迁移 (Migration)
+<h3 id="wechat-group">微信交流群</h3>
 
-如果你想从其他笔记软件迁移到 EdgeEver，请参考以下极简迁移指引：
+欢迎加入 EdgeEver AI 交流群，这里聚集了大量 Vibe Coding 与 AI 玩家。一起交流前沿 AI 生产力与个人知识库的最佳实践。
 
-- **印象笔记（Evernote）的迁入**：请参考 [docs/evernote-migration-guide.md](docs/evernote-migration-guide.md)
-- **Memos 笔记的迁入**：请参考 [docs/memos-migration-guide.md](docs/memos-migration-guide.md)
-- **Notion 笔记的迁入**：请参考 [docs/notion-migration-guide.md](docs/notion-migration-guide.md)
+> 扫描下方二维码或添加微信 `m1245207870`（备注“EdgeEver 进群”），群主将手动邀请入群。
 
-## Docker 部署
+<p align="center">
+  <img src="assets/wechat-group-qr.jpg" alt="微信联系人二维码" width="260" />
+</p>
 
-Docker 与 Cloudflare 共用同一套前端、API 路由、业务服务、鉴权、MCP 实现和 migration。容器使用 SQLite，并支持本地文件或 S3 兼容附件存储，提供 `amd64` 与 `arm64` 镜像。详见[使用 Docker 部署 EdgeEver](docs/deploy-docker.zh-CN.md)和[自托管与 Docker 架构](docs/self-hosting-architecture.zh-CN.md)。
+## 相关项目
 
-## 同步时序
+- [LeeeFReader](https://github.com/tianma-if/leeef-reader) —— 同作者开发的电子书阅读软件，支持将书摘自动同步到 EdgeEver。
 
-Web、PWA 与桌面端会在停止编辑 30 秒后上传笔记，并在页面可见时每 5 分钟检查云端变更；窗口聚焦与手动刷新仍会立即拉取。可在 [`apps/web/src/lib/workspace-refresh.ts`](apps/web/src/lib/workspace-refresh.ts) 中调整 `DEFERRED_MEMO_SYNC_DELAY_MS` 和 `BACKGROUND_WORKSPACE_REFRESH_INTERVAL_MS`。
+## 友情链接
+
+- [LINUX DO](https://linux.do/) —— 技术交流与开源项目分享社区。
 
 ## 赞助与支持
 
@@ -291,13 +336,56 @@ EdgeEver 是免费开源项目。保持跨平台客户端（macOS、Windows、Li
 
 - EdgeEver 的笔记产品设计也参考了 [Evernote（印象笔记）](https://evernote.com/)、[Notion](https://www.notion.com/) 等成熟笔记工具的公开产品体验。相关功能由 EdgeEver 独立设计与实现。
 - 思维导图与可视化图表笔记的产品设计参考了 [XMind](https://xmind.com/) 和 [ProcessOn](https://www.processon.com/) 等图表工具的公开产品体验。相关功能由 EdgeEver 独立设计与实现。
+- EdgeEver 的海报设计工作台借鉴了向阳乔木（joeseesun）的 [Qiaomu Design](https://github.com/joeseesun/qiaomu-cover-design)，并基于其 MIT 开源许可改编了模板与字体排版引擎。
+- EdgeEver 图片分享卡片的主题视觉与排版参考了 [流光卡片](https://fireflycard.shushiai.com/)，感谢其设计带来的启发。
+- EdgeEver 的微信公众号一键排版与精选文章视觉样式参考了 [gzh-design-skill](https://github.com/isjiamu/gzh-design-skill)，感谢其在公众号排版与视觉设计上的启发。
 
 ## 商标与品牌使用
 
-EdgeEver 名称、Logo 及其他品牌标识用于识别官方项目。Fork 或修改版可以说明其“基于 EdgeEver”，但不得暗示官方身份或误导用户。开源许可不授予商标权利；其他使用须事先取得项目维护者的书面许可。
+EdgeEver 名称、Logo 及其他品牌标识用于识别官方项目。Fork 或修改版可以说明其“基于 EdgeEver”，但不得暗示官方身份或误导用户。开源许可不授予商标权利；其他使用须事先取得项目维护者的书面许可。完整细则（含分发修改版客户端与第三方集成的品牌隔离要求）请参阅 [商标与品牌使用规范](TRADEMARK.zh-CN.md)。
 
 ## 免责声明
 
 EdgeEver 是一款完全独立的开源笔记软件，由个人和社区自主开发维护。本项目与 Evernote®（印象笔记）及其关联公司不存在任何商业合作、授权、赞助或隶属关系。
 
 EdgeEver 是自托管软件。除官方演示实例外，项目维护者不托管、控制或审核用户内容。实例中存储或展示的内容由用户或实例运营者负责，不代表项目维护者的立场。
+
+## 贡献者
+
+<!-- readme-contributors:start -->
+<p align="left">
+  <a href="https://github.com/tianma-if"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/5895871?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@tianma-if" /></a>
+  <a href="https://github.com/sivdead"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/27731043?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@sivdead" /></a>
+  <a href="https://github.com/dkoryto"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/2572180?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@dkoryto" /></a>
+  <a href="https://github.com/yulei666"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/7358439?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@yulei666" /></a>
+  <a href="https://github.com/claude"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/81847?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@claude" /></a>
+  <a href="https://github.com/thorufur"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/55167?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@thorufur" /></a>
+  <a href="https://github.com/jayhemnani9910"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/193022578?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@jayhemnani9910" /></a>
+  <a href="https://github.com/JeffordCong"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/223650196?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@JeffordCong" /></a>
+  <a href="https://github.com/arsaboo"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/18319734?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@arsaboo" /></a>
+  <a href="https://github.com/lacioris"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/115477797?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@lacioris" /></a>
+  <a href="https://github.com/tankle0"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/63094764?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@tankle0" /></a>
+  <a href="https://github.com/MadlyFX"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/4896705?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@MadlyFX" /></a>
+  <a href="https://github.com/alyyasser"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/16476111?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@alyyasser" /></a>
+  <a href="https://github.com/tankle0613-creator"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/248853858?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@tankle0613-creator" /></a>
+  <a href="https://github.com/Shunamxiao"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/92215296?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Shunamxiao" /></a>
+  <a href="https://github.com/qq2514568380"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/45842347?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@qq2514568380" /></a>
+  <a href="https://github.com/nzhdotme"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/9588882?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@nzhdotme" /></a>
+  <a href="https://github.com/mookim-eth"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/97934198?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@mookim-eth" /></a>
+  <a href="https://github.com/xinyang920"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/43229479?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@xinyang920" /></a>
+  <a href="https://github.com/imgdown"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/348032096?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@imgdown" /></a>
+  <a href="https://github.com/X77seven"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/171017641?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@X77seven" /></a>
+  <a href="https://github.com/geekqq"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/53326015?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@geekqq" /></a>
+  <a href="https://github.com/Sergmay911"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/304439776?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Sergmay911" /></a>
+  <a href="https://github.com/Golden007-prog"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/140976895?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Golden007-prog" /></a>
+  <a href="https://github.com/anhnt256"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/19179293?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@anhnt256" /></a>
+  <a href="https://github.com/kvlshah"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/41369518?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@kvlshah" /></a>
+  <a href="https://github.com/0xfelixli"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/81979996?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@0xfelixli" /></a>
+  <a href="https://github.com/flipcyde101"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/169501444?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@flipcyde101" /></a>
+  <a href="https://github.com/DavidPivert"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/61420909?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@DavidPivert" /></a>
+  <a href="https://github.com/Z-DDV"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/122068983?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Z-DDV" /></a>
+  <a href="https://github.com/CottonChou"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/17818375?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@CottonChou" /></a>
+  <a href="https://github.com/AdoShan"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/44154107?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@AdoShan" /></a>
+  <a href="https://github.com/Crowszzz"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/75199133?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Crowszzz" /></a>
+</p>
+<!-- readme-contributors:end -->

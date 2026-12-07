@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TableField, TableFormFieldSetting, TableFormSettings, TableFormUpdateInput } from "@edgeever/shared";
+import type { AuthSession, TableField, TableFormFieldSetting, TableFormSettings, TableFormUpdateInput } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -81,11 +81,12 @@ export const TableFormDialog = ({
 }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const demoMode = queryClient.getQueryData<AuthSession>(["auth", "session"])?.demoMode === true;
   const queryKey = ["table-form", memoId] as const;
   const formQuery = useQuery({
     queryKey,
     queryFn: () => api.getTableForm(memoId),
-    enabled: open,
+    enabled: open && !demoMode,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -188,7 +189,7 @@ export const TableFormDialog = ({
   };
 
   useEffect(() => {
-    if (!open) {
+    if (!open || demoMode) {
       flushTextSave();
       return;
     }
@@ -199,11 +200,14 @@ export const TableFormDialog = ({
       setDraft(null);
       publishedRef.current = false;
     }
-    if (!formQuery.isFetched || hydratedFor.current === memoId) return;
+    if (!formQuery.isFetched || formQuery.isFetching || hydratedFor.current === memoId) return;
     hydratedFor.current = memoId;
     draftMemoIdRef.current = memoId;
     const nextSaved = formQuery.data?.form ?? null;
     const next = draftFromSaved(nextSaved, fieldsRef.current, memoTitleRef.current);
+    // Opening collection is the publish action for a new form. Keep an existing
+    // form's state, and never publish when reading its settings failed.
+    if (!nextSaved && !formQuery.isError) next.enabled = true;
     publishedRef.current = Boolean(nextSaved);
     serverEnabledRef.current = nextSaved?.enabled ?? false;
     serverPasswordRef.current = nextSaved?.passwordProtected ?? false;
@@ -213,7 +217,8 @@ export const TableFormDialog = ({
     setSaving(pendingSaves.current > 0);
     setConfirmed(false);
     setCopied(false);
-  }, [open, formQuery.isFetched, formQuery.data, formQuery.error, memoId]);
+    if (!nextSaved && !formQuery.isError) persistRef.current(next);
+  }, [open, demoMode, formQuery.isFetched, formQuery.isFetching, formQuery.isError, formQuery.data, formQuery.error, memoId]);
 
   useEffect(() => () => {
     if (textTimer.current === null) return;
@@ -298,7 +303,11 @@ export const TableFormDialog = ({
           <DialogTitle>{t("structuredTable.form.title")}</DialogTitle>
           <DialogDescription>{t("structuredTable.form.description")}</DialogDescription>
         </DialogHeader>
-        {!draft ? (
+        {demoMode ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600" role="status">
+            {t("structuredTable.form.demoDisabled")}
+          </p>
+        ) : !draft ? (
           <div className="flex min-h-20 items-center justify-center text-slate-500" role="status">
             <LoaderCircle className="h-5 w-5 animate-spin" />
           </div>

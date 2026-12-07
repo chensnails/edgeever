@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AI_ASSISTANT_LAUNCHER_POSITION } from "@/lib/ai-assistant-launcher";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Download, FileCode2, FileImage, LayoutTemplate, LoaderCircle, Pencil, Sparkles } from "lucide-react";
 import * as m from "motion/react-m";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InfographicGallery } from "./InfographicGallery";
+import { useAppearanceTheme } from "./ThemeProvider";
 import type { InfographicSample } from "@/lib/infographic-samples";
 import { AiSidebar, readAiSidebarOpen, writeAiSidebarOpen } from "@/components/ai-sidebar/AiSidebar";
 import { AiSidebarErrorBoundary } from "@/components/ai-sidebar/AiSidebarErrorBoundary";
@@ -19,14 +21,21 @@ import { MemoEditorFocusModeButton, MemoEditorTopRowLeading } from "@/components
 import { MEMO_EDITOR_METADATA_ROW_CLASS_NAME, MEMO_EDITOR_TOP_ROW_CLASS_NAME, nextTitleStatusClearance } from "@/components/MemoEditorChromeDensity";
 import { MemoEditorToolbarDivider } from "@/components/MemoEditorToolbarChrome";
 import { MemoTitleInput } from "@/components/MemoTitleInput";
+import { createEditorInstanceMemoIdentity, reconcileEditorInstanceMemoIdentity, remapEditorInstanceMemoIdentity } from "@/components/editor/editor-instance-identity";
 import { api } from "@/lib/api";
 import { readAiSidebarAdapter, readAiSidebarSource } from "@/lib/desktop-acp";
 import { buildInfographicLocalAgentContext, collectInfographicLocalAgentText, infographicLocalAgentErrorKey, parseInfographicLocalReply } from "@/lib/infographic-local-agent";
 import { formatShortcutBinding, getNotebookMoveOptions, type ShortcutSettings } from "@/lib/app-helpers";
 import { createLocalEditSession, requiresLocalEditSession } from "@/components/editor/editor-pane-helpers";
-import { canvasToPngBlob, downloadBlob, frameInfographicExportSvg, infographicExportBasename, rasterizeInfographicSvg, readInfographicSheetColor } from "@/lib/infographic-image-export";
+import { createClientUuid } from "@/lib/client-id";
+import { infographicSessionHistory, infographicSessionStamp, infographicSessionThreads, infographicTurnSessionId, resolveInfographicSessionId } from "@/lib/infographic-sessions";
+import { canvasToPngBlob, downloadBlob, frameInfographicExportSvg, infographicExportBasename, rasterizeInfographicSvg, readInfographicSheetColor, renderInfographicExportSvg } from "@/lib/infographic-image-export";
+import { infographicPreviewSyntax, infographicUsesDarkSheet } from "@/lib/infographic-preview-theme";
 import { buildInfographicSyntax, buildOfficialInfographicSyntax, infographicAgentCandidates, infographicNoteTitleIsAutomatic, infographicSyntaxTitle, INFOGRAPHIC_TEMPLATES, nextInfographicNoteTitle, parseGeneratedOfficialData, type InfographicItem } from "@/lib/infographic-generation";
 import { statusSettleMotion } from "@/lib/motion";
+import { classifyInfographicUpdate, infographicEditorSnapshot, infographicMemoSnapshot } from "@/lib/infographic-sync";
+import { advanceStructuredMemoSyncBase, retainNewerStructuredMemoSyncBase } from "@/lib/structured-memo-sync";
+import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { cn, parseTagsText } from "@/lib/utils";
 
@@ -42,6 +51,9 @@ type Props = {
   onToggleDesktopFocusMode: () => void;
   aiAssistantOpenToken: number;
   shortcutSettings: ShortcutSettings;
+  companionAvailable?: boolean;
+  beforeCompanionApply?: () => Promise<void>;
+  onCompanionNotesChanged?: () => Promise<void>;
   onOpenCompanionNote?: (id: string, notebookId: string) => void;
 };
 
@@ -186,7 +198,21 @@ const applyOfficialVisualTextChange = (syntax: string, payload: VisualTextChange
   return buildOfficialInfographicSyntax(parsed.options.template, data, editable.dark);
 };
 
-export default function InfographicEditorPane({
+export default function InfographicEditorPane(props: Props) {
+  const identity = useRef(createEditorInstanceMemoIdentity(props.memo.id));
+  identity.current = reconcileEditorInstanceMemoIdentity(identity.current, props.memo.id);
+  useLayoutEffect(() => {
+    const remap = (event: Event) => {
+      identity.current = remapEditorInstanceMemoIdentity(identity.current, (event as CustomEvent<ReadonlyMap<string, string>>).detail);
+    };
+    window.addEventListener(MEMO_ID_REMAPPED_EVENT, remap);
+    return () => window.removeEventListener(MEMO_ID_REMAPPED_EVENT, remap);
+  }, []);
+  // A real note switch resets state; a temporary ID receiving its durable ID does not.
+  return <InfographicEditorSession key={identity.current.instanceKey} {...props} />;
+}
+
+function InfographicEditorSession({
   memo,
   notebooks,
   repository,
@@ -198,9 +224,13 @@ export default function InfographicEditorPane({
   onToggleDesktopFocusMode,
   aiAssistantOpenToken,
   shortcutSettings,
+  companionAvailable = false,
+  beforeCompanionApply,
+  onCompanionNotesChanged,
   onOpenCompanionNote,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const { resolvedTheme } = useAppearanceTheme();
   const parsed = useMemo(() => parseInfographicDocument(memo.contentMarkdown), [memo.contentMarkdown]);
   const initialTags = memo.tags.join(", ");
   const [title, setTitle] = useState(memo.title ?? "");
@@ -212,7 +242,9 @@ export default function InfographicEditorPane({
   }));
   const [tagsText, setTagsText] = useState(initialTags);
   const [syntax, setSyntax] = useState(parsed?.syntax ?? "");
+  const previewSyntax = infographicPreviewSyntax(syntax, resolvedTheme === "dark");
   const [history, setHistory] = useState<InfographicConversationTurn[]>(parsed?.history ?? []);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(parsed?.activeSessionId ?? null);
   const [activeTurn, setActiveTurn] = useState<{ prompt: string; response: string; template?: string; decision?: string; question?: string } | null>(null);
   const [aiAssistantOpen, setAiAssistantOpenState] = useState(readAiSidebarOpen);
   const [previousGeneration, setPreviousGeneration] = useState<{ title: string; syntax: string; turnId: string } | null>(null);
@@ -221,8 +253,10 @@ export default function InfographicEditorPane({
   const [error, setError] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
+  const [previewTextEditable, setPreviewTextEditable] = useState(false);
+  const editHintId = useId();
   const [ready, setReady] = useState(false);
-  const [savedSnapshot, setSavedSnapshot] = useState(JSON.stringify([memo.title ?? "", parsed?.syntax ?? "", parsed?.history ?? [], initialTags]));
+  const [savedSnapshot, setSavedSnapshot] = useState(() => infographicMemoSnapshot(memo) ?? "");
   const [savedHistorySnapshot, setSavedHistorySnapshot] = useState(JSON.stringify(parsed?.history ?? []));
   const [galleryDialogOpen, setGalleryDialogOpen] = useState(false);
   const [mobileNotebookSheetOpen, setMobileNotebookSheetOpen] = useState(false);
@@ -236,16 +270,80 @@ export default function InfographicEditorPane({
   const generationControllerRef = useRef<AbortController | null>(null);
   const handledAiAssistantOpenTokenRef = useRef(aiAssistantOpenToken);
   const memoRef = useRef(memo);
+  const mountedRef = useRef(true);
+  const savingRef = useRef(false);
+  const savedSnapshotRef = useRef(savedSnapshot);
+  const acknowledgedMemoRef = useRef<MemoDetail | null>(null);
+  const deferredBaselineRef = useRef<string | null>(null);
+  const [visualEditing, setVisualEditing] = useState(false);
   const tagsRef = useRef(initialTags);
   const saveRef = useRef<() => boolean | Promise<boolean>>(() => false);
-  const snapshot = JSON.stringify([title, syntax, history, tagsText]);
+  const snapshotSessionId = readOnly ? (parsed?.activeSessionId ?? null) : activeSessionId;
+  const snapshot = infographicEditorSnapshot(title, { schemaVersion: 1, syntax, history, ...(snapshotSessionId ? { activeSessionId: snapshotSessionId } : {}) }, parseTagsText(tagsText));
   const notebookOptions = useMemo(() => getNotebookMoveOptions(notebooks), [notebooks]);
   const dirty = snapshot !== savedSnapshot;
   const historyDirty = JSON.stringify(history) !== savedHistorySnapshot;
 
   useEffect(() => {
+    mountedRef.current = true;
+    const remap = (event: Event) => {
+      const mappings = (event as CustomEvent<ReadonlyMap<string, string>>).detail;
+      const id = mappings.get(memoRef.current.id);
+      if (!id) return;
+      memoRef.current = { ...memoRef.current, id };
+      if (sessionRef.current) sessionRef.current = { ...sessionRef.current, id: `local-edit:${id}`, memoId: id };
+    };
+    const acknowledged = (event: Event) => {
+      const receipt = (event as CustomEvent<MemoDetail>).detail;
+      const advanced = advanceStructuredMemoSyncBase(memoRef.current, receipt);
+      if (advanced !== memoRef.current) acknowledgedMemoRef.current = receipt;
+      memoRef.current = advanced;
+    };
+    window.addEventListener(MEMO_ID_REMAPPED_EVENT, remap);
+    window.addEventListener(MEMO_SYNC_ACKNOWLEDGED_EVENT, acknowledged);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener(MEMO_ID_REMAPPED_EVENT, remap);
+      window.removeEventListener(MEMO_SYNC_ACKNOWLEDGED_EVENT, acknowledged);
+    };
+  }, []);
+
+  useEffect(() => {
+    // A locally saved draft that deferred a remote change still owns its old
+    // conflict base. Becoming locally clean must not authorize a remote rebase.
+    const deferred = deferredBaselineRef.current;
+    const hasDraft = snapshot !== savedSnapshotRef.current || generating || visualEditing
+      || (deferred !== null && snapshot !== deferred);
+    const update = classifyInfographicUpdate(memo, memoRef.current, savedSnapshotRef.current, hasDraft, savingRef.current, acknowledgedMemoRef.current);
+    if (update === "ignore") return;
+    if (update === "defer") {
+      deferredBaselineRef.current ??= savedSnapshotRef.current;
+      return;
+    }
+    if (update === "rebase") {
+      memoRef.current = advanceStructuredMemoSyncBase(memoRef.current, memo);
+      deferredBaselineRef.current = null;
+      return;
+    }
+    const incoming = parseInfographicDocument(memo.contentMarkdown)!;
+    const nextSnapshot = infographicMemoSnapshot(memo)!;
     memoRef.current = memo;
-  }, [memo]);
+    deferredBaselineRef.current = null;
+    savedSnapshotRef.current = nextSnapshot;
+    tagsRef.current = memo.tags.join(", ");
+    setTitle(memo.title ?? "");
+    setTagsText(tagsRef.current);
+    setSyntax(incoming.syntax);
+    setHistory(incoming.history ?? []);
+    setActiveSessionId(incoming.activeSessionId ?? null);
+    setSavedSnapshot(nextSnapshot);
+    setSavedHistorySnapshot(JSON.stringify(incoming.history ?? []));
+    setPreviousGeneration(null);
+    titleEditedByUserRef.current = !infographicNoteTitleIsAutomatic({
+      noteTitle: memo.title ?? "", graphicTitle: infographicSyntaxTitle(incoming.syntax),
+      defaultTitle: t("infographic.name"), earlierTitles: (incoming.history ?? []).map((turn) => turn.resultTitle),
+    });
+  }, [memo, snapshot, generating, visualEditing, saving, t]);
 
   useEffect(() => () => generationControllerRef.current?.abort(), []);
 
@@ -264,19 +362,21 @@ export default function InfographicEditorPane({
   useEffect(() => {
     if (readOnly) return;
     let cancelled = false;
-    if (requiresLocalEditSession(memo)) {
-      sessionRef.current = createLocalEditSession(memo);
+    const currentMemo = memoRef.current;
+    if (requiresLocalEditSession(currentMemo)) {
+      sessionRef.current = createLocalEditSession(currentMemo);
       setReady(true);
       return;
     }
-    void api.createMemoEditSession(memo.id).then(({ editSession }) => {
+    void api.createMemoEditSession(currentMemo.id).then(({ editSession }) => {
       if (!cancelled) { sessionRef.current = editSession; setReady(true); }
     }).catch(() => { if (!cancelled) setError(t("infographic.sessionError")); });
     return () => { cancelled = true; };
-  }, [memo.id, readOnly, t]);
+  }, [memo.id, memo.contentHash, memo.revision, readOnly, t]);
 
   useEffect(() => {
     setPreviewReady(false);
+    setPreviewTextEditable(false);
     if (!syntax.trim()) { instanceRef.current?.destroy(); instanceRef.current = null; setRenderError(null); return; }
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -343,9 +443,10 @@ export default function InfographicEditorPane({
             setPreviousGeneration(null);
             setSyntax(nextSyntax);
           });
-          instance.render(syntax);
+          instance.render(previewSyntax);
           instanceRef.current = instance;
           setRenderError(null);
+          setPreviewTextEditable(visualTextEditable);
           setPreviewReady(true);
         } catch (caught) {
           console.error("Failed to render infographic", caught);
@@ -358,7 +459,7 @@ export default function InfographicEditorPane({
       });
     }, 250);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [syntax, readOnly, t]);
+  }, [syntax, previewSyntax, readOnly, t]);
 
   useEffect(() => () => { instanceRef.current?.destroy(); }, []);
 
@@ -387,14 +488,15 @@ export default function InfographicEditorPane({
   };
 
   const save = async () => {
-    if (readOnly || saving || !dirty || !ready || !sessionRef.current) return false;
+    if (readOnly || savingRef.current || !dirty || !ready || !sessionRef.current || visualEditing) return false;
     if (syntax.trim() && (renderError || !previewReady || !instanceRef.current)) {
       setError(renderError ?? t("infographic.invalidSyntax"));
       return false;
     }
     const currentMemo = memoRef.current;
     const currentSnapshot = snapshot;
-    const document: InfographicDocument = { schemaVersion: 1, syntax, ...(history.length ? { history } : {}) };
+    const document: InfographicDocument = { schemaVersion: 1, syntax, ...(history.length ? { history } : {}), ...(activeSessionId ? { activeSessionId } : {}) };
+    savingRef.current = true;
     setSaving(true); setError(null);
     try {
       const result = await repository.updateMemo(currentMemo, {
@@ -406,15 +508,21 @@ export default function InfographicEditorPane({
         contentMarkdown: serializeInfographicDocument(document),
         tags: parseTagsText(tagsRef.current),
       });
-      memoRef.current = result.memo;
+      if (!mountedRef.current) {
+        await onSaved(result.memo);
+        return true;
+      }
+      const savedMemo = { ...result.memo, id: memoRef.current.id };
+      memoRef.current = retainNewerStructuredMemoSyncBase(savedMemo, memoRef.current);
+      savedSnapshotRef.current = currentSnapshot;
       setSavedSnapshot(currentSnapshot);
       setSavedHistorySnapshot(JSON.stringify(history));
-      await onSaved(result.memo);
+      await onSaved(memoRef.current);
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("infographic.saveError"));
+      if (mountedRef.current) setError(caught instanceof Error ? caught.message : t("infographic.saveError"));
       return false;
-    } finally { setSaving(false); }
+    } finally { savingRef.current = false; if (mountedRef.current) setSaving(false); }
   };
   saveRef.current = () => save();
 
@@ -442,10 +550,17 @@ export default function InfographicEditorPane({
   };
 
   useEffect(() => {
-    if (!dirty || !ready || readOnly || saving || generating || renderError || (syntax.trim() && !previewReady)) return;
+    if (!dirty || !ready || readOnly || saving || generating || visualEditing || renderError || (syntax.trim() && !previewReady)) return;
     const timer = window.setTimeout(() => saveRef.current(), historyDirty ? 0 : 1200);
     return () => window.clearTimeout(timer);
-  }, [dirty, ready, readOnly, saving, generating, renderError, previewReady, snapshot, syntax, historyDirty]);
+  }, [dirty, ready, readOnly, saving, generating, visualEditing, renderError, previewReady, snapshot, syntax, historyDirty]);
+
+  useEffect(() => {
+    if (readOnly || (!dirty && !visualEditing)) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, readOnly, visualEditing]);
 
   useLayoutEffect(() => {
     const titleSlot = headerTitleSlot;
@@ -482,6 +597,8 @@ export default function InfographicEditorPane({
     let response = "";
     let proposal: { template: string; data: Record<string, unknown>; explanation: string } | null = null;
     let question = "";
+    const viewingSessionId = resolveInfographicSessionId(history, activeSessionId);
+    const sessionStamp = infographicSessionStamp(viewingSessionId);
     try {
       const { parseSyntax, getTemplate, getTemplates } = await import("@antv/infographic");
       const existingOptions = parseSyntax(syntax).options;
@@ -491,8 +608,8 @@ export default function InfographicEditorPane({
       if (currentContent.length > INFOGRAPHIC_AGENT_SOURCE_MAX_LENGTH) throw new Error(t("infographic.contentTooLarge"));
       const candidates = infographicAgentCandidates(promptText, getTemplates(), existingTemplate);
       if (!candidates.length) throw new Error(t("infographic.aiInvalidResponse"));
-      const agentHistory = history.filter((turn) => !turn.undoneAt && turn.kind !== "failed")
-        .slice(-12).map((turn) => ({ prompt: turn.prompt, response: `${turn.kind === "clarified" ? "No infographic change was applied. Clarification: " : ""}${turn.response || turn.resultTitle}${turn.decision ? `\nDecision: ${turn.decision}` : ""}`.slice(0, 2000) }));
+      const agentHistory = infographicSessionHistory(history, viewingSessionId)
+        .map((turn) => ({ prompt: turn.prompt, response: `${turn.kind === "clarified" ? "No infographic change was applied. Clarification: " : ""}${turn.response || turn.resultTitle}${turn.decision ? `\nDecision: ${turn.decision}` : ""}`.slice(0, 2000) }));
       if (readAiSidebarSource() === "local") {
         const adapter = readAiSidebarAdapter();
         if (!adapter) throw new Error(t("aiAssistant.sidebar.localMissing"));
@@ -565,7 +682,7 @@ export default function InfographicEditorPane({
         const parsedCandidate = parseSyntax(candidate);
         if (parsedCandidate.errors.length || !parsedCandidate.options.template || !getTemplate(parsedCandidate.options.template)) throw new Error(t("infographic.aiInvalidResponse"));
         const generatedTitle = String(data.title ?? "");
-        const turnId = crypto.randomUUID();
+        const turnId = createClientUuid();
         const previousGraphicTitle = String(existingOptions.data?.title ?? "");
         const nextTitle = nextInfographicNoteTitle({
           noteTitle: title,
@@ -579,17 +696,18 @@ export default function InfographicEditorPane({
           id: turnId, prompt: promptText, createdAt: new Date().toISOString(),
           kind: syntax.trim() ? "refined" : "generated", resultTitle: generatedTitle,
           response: (response.trim() || selected.explanation).slice(0, 4000), decision: selected.explanation.slice(0, 500), template: selected.template,
+          ...sessionStamp,
         }]);
         setSyntax(candidate);
         if (nextTitle !== title) setTitle(nextTitle);
       } else if (question) {
-        setHistory((turns) => [...turns, { id: crypto.randomUUID(), prompt: promptText, createdAt: new Date().toISOString(), kind: "clarified", resultTitle: "", response: (response.trim() || question).slice(0, 4000) }]);
+        setHistory((turns) => [...turns, { id: createClientUuid(), prompt: promptText, createdAt: new Date().toISOString(), kind: "clarified", resultTitle: "", response: (response.trim() || question).slice(0, 4000), ...sessionStamp }]);
       } else throw new Error(t("infographic.aiInvalidResponse"));
     } catch (caught) {
       if (controller.signal.aborted) throw caught;
       const messageText = caught instanceof Error ? caught.message : t("infographic.aiError");
       setError(messageText);
-      setHistory((turns) => [...turns, { id: crypto.randomUUID(), prompt: promptText, createdAt: new Date().toISOString(), kind: "failed", resultTitle: "", response: response.slice(0, 4000), error: messageText.slice(0, 1000) }]);
+      setHistory((turns) => [...turns, { id: createClientUuid(), prompt: promptText, createdAt: new Date().toISOString(), kind: "failed", resultTitle: "", response: response.slice(0, 4000), error: messageText.slice(0, 1000), ...sessionStamp }]);
       throw caught instanceof Error ? caught : new Error(messageText);
     } finally { if (generationControllerRef.current === controller) generationControllerRef.current = null; setActiveTurn(null); setGenerating(false); }
   };
@@ -599,8 +717,12 @@ export default function InfographicEditorPane({
     if (!(svg instanceof SVGSVGElement) || renderError || !previewReady) return;
     try {
       const { exportToSVG } = await import("@antv/infographic");
-      const exported = await exportToSVG(svg);
-      const sheetColor = readInfographicSheetColor(containerRef.current?.parentElement ?? null, syntax.split("\n")[1] === "theme dark");
+      const { svg: exported, sheetColor } = previewSyntax !== syntax
+        ? await renderInfographicExportSvg(syntax, svg.getBoundingClientRect())
+        : {
+          svg: await exportToSVG(svg),
+          sheetColor: readInfographicSheetColor(containerRef.current, infographicUsesDarkSheet(syntax)),
+        };
       frameInfographicExportSvg(exported, sheetColor);
       const basename = infographicExportBasename(title.trim() || t("infographic.name"));
       if (type === "svg") {
@@ -613,28 +735,48 @@ export default function InfographicEditorPane({
     }
   };
 
-  const previewUsesLightSheet = Boolean(syntax.trim()) && syntax.split("\n")[1] !== "theme dark";
-  const saveStatus = saving ? "saving" : dirty ? "unsaved" : "saved";
+  const previewUsesLightSheet = !infographicUsesDarkSheet(previewSyntax);
+  const saveStatus = saving ? "saving" : dirty || visualEditing ? "unsaved" : "saved";
   const saveLabel = t(`editor.saveState.${saveStatus}`);
   const saveStatusClassName = saveStatus === "saved" ? "text-slate-400" : "bg-slate-100 text-slate-700";
+  const viewingSessionId = resolveInfographicSessionId(history, activeSessionId);
   const infographicAssistant: InfographicSidebarController = {
     turns: history,
     activeTurn,
     generating,
     readOnly,
-    canUndo: Boolean(previousGeneration),
+    canUndo: Boolean(previousGeneration && history.some((turn) => turn.id === previousGeneration.turnId && infographicTurnSessionId(turn) === viewingSessionId && !turn.undoneAt)),
     hasGraphic: Boolean(syntax.trim()),
+    activeSessionId,
     onSubmit: generate,
     onUndo: undoGeneration,
     onStop: () => generationControllerRef.current?.abort(),
+    onSelectSession: (sessionId) => {
+      if (generating) return;
+      setActiveSessionId(sessionId);
+    },
+    onCreateSession: () => {
+      if (generating || readOnly) return;
+      if (!infographicSessionThreads(history).some((thread) => thread.id === viewingSessionId)) return;
+      setActiveSessionId(createClientUuid());
+    },
   };
 
-  return <div className="relative flex h-full min-h-0 min-w-0 bg-card text-foreground">
+  return <div className="relative flex h-full min-h-0 min-w-0 bg-card text-foreground"
+    onFocusCapture={(event) => {
+      if (containerRef.current?.contains(event.target) && event.target.closest('[contenteditable="true"]')) setVisualEditing(true);
+    }}
+    onBlurCapture={() => {
+      queueMicrotask(() => {
+        if (mountedRef.current) setVisualEditing(Boolean(containerRef.current?.querySelector('[contenteditable="true"]')));
+      });
+    }}
+  >
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
     <header className="shrink-0 border-b border-slate-200 bg-card">
       <div className={cn(MEMO_EDITOR_TOP_ROW_CLASS_NAME, "border-b-0")}>
-        <div className="min-w-0 w-full" style={titleStatusClearancePx > 0 ? { paddingRight: titleStatusClearancePx } : undefined}>
-          <div ref={setHeaderTitleSlot} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 sm:flex-nowrap">
+        <div ref={setHeaderTitleSlot} className="min-w-0 w-full" style={titleStatusClearancePx > 0 ? { paddingRight: titleStatusClearancePx } : undefined}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 sm:flex-nowrap">
             <MemoEditorTopRowLeading
               mobileBackButton={(
                 <IconTooltip label={t("common.back")}>
@@ -742,9 +884,34 @@ export default function InfographicEditorPane({
       </div>
     </header>
     {error ? <p role="alert" className="border-b border-red-100 bg-red-50 px-5 py-2 text-sm text-red-700">{error}</p> : null}
-    <section className="min-h-0 flex-1 overflow-auto bg-slate-50 p-4">
+    <section className="flex min-h-0 flex-1 flex-col overflow-auto bg-slate-50 p-4">
+      {!readOnly && syntax.trim() ? (
+        <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3" data-infographic-edit-guide="">
+          <div className="min-w-0 space-y-1 text-xs leading-5 text-slate-500">
+            {previewTextEditable ? (
+              <p id={editHintId} className="flex items-start gap-1.5 text-slate-700">
+                <Pencil className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {t("infographic.doubleClickText")}
+              </p>
+            ) : null}
+            <p>{t("infographic.aiEditHint")}</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0 gap-1.5 bg-card"
+            data-ai-assistant-launcher=""
+            aria-expanded={aiAssistantOpen}
+            onClick={() => setAiSidebarOpen(true)}
+          >
+            <Sparkles className="size-4" aria-hidden="true" />
+            {t("infographic.editWithAi")}
+          </Button>
+        </div>
+      ) : null}
       {!syntax.trim() ? (
-        <div className="relative min-h-full rounded-xl border border-slate-200 bg-white p-2 sm:p-4 shadow-sm">
+        <div className="relative min-h-full rounded-xl border border-border bg-background p-2 sm:p-4 shadow-sm">
           <div ref={containerRef} className="edgeever-infographic-preview hidden" />
           <InfographicGallery
             readOnly={readOnly}
@@ -752,13 +919,13 @@ export default function InfographicEditorPane({
           />
         </div>
       ) : (
-        <div className={`relative flex min-h-full flex-col rounded-xl border border-slate-200 p-4 shadow-sm ${previewUsesLightSheet ? "bg-white" : "bg-card"}`}>
-          <div ref={containerRef} className="edgeever-infographic-preview min-h-[380px] w-full flex-1" />
+        <div className={`relative flex min-h-[420px] flex-1 flex-col rounded-xl border border-slate-200 p-4 shadow-sm ${previewUsesLightSheet ? "bg-white" : "bg-card"}`}>
+          <div ref={containerRef} className={cn("edgeever-infographic-preview min-h-[380px] w-full flex-1", previewTextEditable && "edgeever-infographic-text-editable")} aria-describedby={previewTextEditable ? editHintId : undefined} />
           {renderError ? <p role="alert" className="text-sm text-destructive">{renderError}</p> : null}
         </div>
       )}
     </section>
-    {!readOnly && !aiAssistantOpen ? (
+    {!readOnly && !aiAssistantOpen && !syntax.trim() ? (
       <IconTooltip
         side="left"
         label={`${t("aiAssistant.open")} (${formatShortcutBinding(shortcutSettings.openAiAssistant)})`}
@@ -768,7 +935,7 @@ export default function InfographicEditorPane({
           variant="outline"
           size="icon"
           data-ai-assistant-launcher=""
-          className="absolute bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-30 size-11 rounded-full border-slate-200 bg-card text-slate-950 shadow-[0_8px_24px_rgba(15,23,42,0.14)] hover:bg-card hover:text-slate-950"
+          className={`${AI_ASSISTANT_LAUNCHER_POSITION} absolute z-30 size-11 rounded-full border-slate-200 bg-card text-slate-950 shadow-[0_8px_24px_rgba(15,23,42,0.14)] hover:bg-card hover:text-slate-950`}
           aria-label={t("aiAssistant.open")}
           onClick={() => setAiSidebarOpen(true)}
         >
@@ -781,7 +948,9 @@ export default function InfographicEditorPane({
       <AiSidebar
         open={aiAssistantOpen}
         onOpenChange={setAiSidebarOpen}
-        companionAvailable={false}
+        companionAvailable={companionAvailable}
+        beforeCompanionApply={beforeCompanionApply}
+        onCompanionNotesChanged={onCompanionNotesChanged}
         contentMarkdown={syntax}
         memoId={memo.id}
         notebookId={memo.notebookId}

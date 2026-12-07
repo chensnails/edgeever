@@ -442,7 +442,9 @@ describe("Cloudflare deployment entrypoints", () => {
 
   test("deployed repositories receive guarded daily upstream updates", () => {
     const workflow = readRepositoryFile(".github/workflows/sync-edgeever-upstream.yml");
-    const bunConfig = readRepositoryFile("bunfig.toml");
+    const bunConfig = Bun.TOML.parse(readRepositoryFile("bunfig.toml")) as {
+      test: { pathIgnorePatterns: string[] };
+    };
     const packageJson = JSON.parse(readRepositoryFile("package.json"));
     const scripts = packageJson.scripts as Record<string, string>;
 
@@ -456,13 +458,18 @@ describe("Cloudflare deployment entrypoints", () => {
     expect(workflow).toContain("FORCE_REDEPLOY: ${{ github.event_name == 'workflow_dispatch' }}");
     expect(workflow).not.toContain("force_redeploy:");
     expect(workflow).toContain("bun run db:migrate:local");
-    expect(bunConfig).toContain('pathIgnorePatterns = ["tests/e2e/**"]');
+    expect(bunConfig.test.pathIgnorePatterns).toContain("tests/e2e/**");
     expect(scripts.test).toBe("bun run test:bulk && bun run test:integration");
-    expect(scripts["test:bulk"]).toContain("--path-ignore-patterns='tests/e2e/**'");
+    for (const pattern of bunConfig.test.pathIgnorePatterns) {
+      expect(scripts["test:bulk"]).toContain(`--path-ignore-patterns='${pattern}'`);
+    }
+    expect(scripts["test:bulk"]).toContain("--path-ignore-patterns='apps/api/src/table-storage-migration.integration.test.mjs'");
     expect(scripts["test:bulk"]).toContain("apps/api/src/companion-learning.test.mjs");
     expect(scripts["test:bulk"]).toContain("apps/api/src/resource-upload-integration.test.mjs");
+    expect(scripts["test:bulk"]).toContain("apps/desktop/src/main/workbuddy-auth.test.mjs");
+    expect(scripts["test:bulk"]).toContain("apps/desktop/src/main/acp-cleanup.test.mjs");
     expect(scripts["test:integration"]).toBe(
-      "bun test apps/api/src/companion-learning.test.mjs apps/api/src/resource-upload-integration.test.mjs",
+      "bun test apps/api/src/table-storage-migration.integration.test.mjs && bun test apps/api/src/companion-learning.test.mjs apps/api/src/resource-upload-integration.test.mjs && bun test --cwd apps/desktop src/main/workbuddy-auth.test.mjs src/main/acp-cleanup.test.mjs",
     );
     expect(workflow).toContain("bun run test");
     expect(workflow.match(/if: steps\.upstream\.outputs\.align_mode == 'merge'/g)).toHaveLength(2);
@@ -842,8 +849,8 @@ describe("Cloudflare deployment entrypoints", () => {
   test("public deployment documentation exposes only Fork and Agent paths", () => {
     const englishReadme = readRepositoryFile("README.md");
     const chineseReadme = readRepositoryFile("README.zh-CN.md");
-    const traditionalChineseReadme = readRepositoryFile("README.zh-TW.md");
-    const japaneseReadme = readRepositoryFile("README.ja.md");
+    const traditionalChineseReadme = readRepositoryFile("docs/readme/README.zh-TW.md");
+    const japaneseReadme = readRepositoryFile("docs/readme/README.ja.md");
 
     expect(englishReadme).not.toContain("deploy.workers.cloudflare.com");
     expect(englishReadme).not.toContain("Option C: Manual Deployment");

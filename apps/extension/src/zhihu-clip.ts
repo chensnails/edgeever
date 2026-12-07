@@ -1,3 +1,5 @@
+import { clipDateTimeText } from "./clip-time";
+import { clipMemoTitle } from "./clip-title";
 import { createDocument } from "@mixmark-io/domino";
 import TurndownService from "turndown";
 import type { ImageNoteClient } from "./image-clip";
@@ -313,11 +315,11 @@ export const resolveZhihuNote = (
 
 export const zhihuNoteTitle = (input: { title: string; author: string; body: string; fallback: string }) => {
   const heading = plainLine(input.title);
-  if (heading) return heading.slice(0, 160);
+  if (heading) return clipMemoTitle(heading);
   const first = input.body.split("\n").map((line) => line.replace(/^!\[[^\]]*]\([^)]*\)$/, "").trim()).find(Boolean) ?? "";
   const name = plainLine(input.author);
   const combined = name && first ? `${name}: ${first}` : (first || name || input.fallback);
-  return plainLine(combined).slice(0, 160);
+  return clipMemoTitle(plainLine(combined));
 };
 
 export const zhihuNoteMarkdown = (input: {
@@ -351,8 +353,8 @@ export const zhihuNoteMarkdown = (input: {
   if (contentBody) blocks.push(`## ${input.kind === "answer" ? input.answerLabel : input.articleBodyLabel}\n\n${contentBody}`);
   const footer = [
     input.noteUrl ? `${input.sourceLabel}: [${escapeMarkdownLabel(input.noteUrl)}](${markdownDestination(input.noteUrl)})` : "",
-    input.datetime ? `${input.timeLabel}: ${input.datetime}` : "",
-    `${input.capturedAtLabel}: ${input.capturedAt}`,
+    input.datetime ? `${input.timeLabel}: ${clipDateTimeText(input.datetime)}` : "",
+    `${input.capturedAtLabel}: ${clipDateTimeText(input.capturedAt)}`,
   ].filter(Boolean);
   blocks.push(`---\n\n${footer.join("\n\n")}`);
   return blocks.join("\n\n");

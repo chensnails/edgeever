@@ -1,35 +1,41 @@
 {
-  "version": "1.101.0",
+  "version": "2.46.0",
   "changes": {
     "en-US": [
-      "Save YouTube and Bilibili watch pages as video notes, with page images and available captions kept in the note.",
-      "Transcribe audio and video attachments through a configured speech service, view transcripts inline, and test the service connection from settings.",
-      "Use EdgeEver in Polish, with more Android interface text translated into Chinese.",
-      "Browse a signed community plugin catalog alongside official plugins.",
-      "Edit mind maps as a Markdown outline, toggle the sidebar by keyboard, select notebooks by clicking their row, control spellcheck underlines, and use the standard desktop editing context menu.",
-      "Mobile interactions use calmer motion, and login shows clearer guidance when a session is missing.",
-      "Improve sync conflict cleanup, API and notebook deletion errors, and structured table creation with the AI assistant.",
-      "Refresh the feature showcases, AI database examples, deployment guidance, and Evernote comparison across the guides."
+      "Auto-hide the desktop window menu bar by default on Windows and Linux with a setting to keep it visible, a configurable toggle shortcut (default Alt+0), and automatic hiding when the window loses focus.",
+      "Route desktop plugin AI generation requests to the selected local ACP agent, with updated settings hints and plugin documentation.",
+      "Allow instance owners to permanently delete member accounts in User Management with cascading cleanup of their personal workspace data, shares, and attachments.",
+      "Added a quick 'Import notes' entry to the sidebar create menu for faster access.",
+      "Fixed editor layout blocking and renderer freezes when opening notes containing large Markdown tables. Thanks to @sivdead (#1005).",
+      "Fixed low body text and chrome contrast in the mobile Web editor under dark mode.",
+      "Fixed the collapsed note outline rail hit area overlapping code block action buttons.",
+      "Fixed Windows and Linux desktop app and tray icons appearing undersized due to inherited macOS icon padding.",
+      "Polished the external connectors settings UI and added missing edit localization strings.",
+      "Restricted public sharing, public notebooks, and table form publishing in demo mode, and clarified the footer notice on self-hosted public share pages."
     ],
     "zh-CN": [
-      "可将 YouTube 和哔哩哔哩观看页保存为视频笔记，并将页面图片和可用字幕保留在笔记中。",
-      "可通过已配置的语音服务转写音视频附件，在笔记中直接查看结果，并从设置中测试服务连接。",
-      "EdgeEver 新增波兰语，并补全更多 Android 界面的中文翻译。",
-      "可在官方插件旁浏览带签名的社区插件目录。",
-      "思维导图支持 Markdown 大纲编辑；还可用快捷键切换侧栏、点击整行选择笔记本、设置拼写检查下划线，并使用桌面标准编辑右键菜单。",
-      "移动端交互动效更加平稳，登录后缺少会话时也会给出更清晰的提示。",
-      "改进同步冲突清理、API 与笔记本删除错误提示，以及 AI 助手创建结构化表格的能力。",
-      "更新功能展示、AI 数据库示例、部署说明和各语言的 Evernote 对比指南。"
+      "Windows 和 Linux 桌面端默认自动隐藏窗口菜单栏，支持在设置中切换常驻显示，并通过可配置快捷键（默认 Alt + 0）切换菜单栏显示并在失焦时自动收起。",
+      "桌面端插件调用 AI 生成能力时支持直接路由至当前选中的本地 ACP Agent，并在设置提示与插件文档中补充相关说明。",
+      "成员管理支持实例管理员（Owner）永久删除普通成员账号，并自动级联清理其个人工作区数据、分享关系及关联附件。",
+      "侧栏「新建」菜单新增「导入笔记」快捷入口，方便从常用位置直接导入外部笔记。",
+      "修复打开含大型 Markdown 表格的笔记时编辑器排版阻塞导致渲染进程无响应的问题。感谢 @sivdead（#1005）。",
+      "修复移动端 Web 编辑器在深色模式下正文文字与界面控件对比度过低、难以阅读的问题。",
+      "修复收起状态下笔记大纲导轨热区覆盖代码块操作按钮的问题。",
+      "修复 Windows 和 Linux 桌面端应用图标与托盘图标沿用 macOS 留白边距导致显示偏小的问题。",
+      "优化设置页外部连接器管理界面交互细节，并补齐编辑相关的多语言文案。",
+      "限制公开 Demo 模式下的外链分享、公开笔记本与表格表单发布，并明确自托管公开分享页面的页脚说明。"
     ],
     "ja": [
-      "YouTube と Bilibili の視聴ページを動画ノートとして保存し、ページ画像と利用可能な字幕をノートに保持できます。",
-      "設定した音声サービスで音声・動画の添付ファイルを文字起こしし、結果をノート内で表示し、設定画面から接続をテストできます。",
-      "EdgeEver にポーランド語を追加し、Android 画面の中国語訳を拡充しました。",
-      "公式プラグインと並んで、署名付きコミュニティプラグインのカタログを閲覧できます。",
-      "マインドマップを Markdown アウトラインで編集でき、ショートカットでサイドバーを切り替え、行をクリックしてノートブックを選択し、スペルチェックの下線を設定し、デスクトップの標準編集メニューを利用できます。",
-      "モバイルの動きを穏やかにし、ログイン後にセッションが見つからない場合の案内を改善しました。",
-      "同期の競合整理、API とノートブック削除時のエラー表示、AI アシスタントによる構造化テーブルの作成を改善しました。",
-      "機能紹介、AI データベースの例、導入ガイド、各言語の Evernote 比較を更新しました。"
+      "Windows・Linux デスクトップ版でウィンドウのメニューバーを既定で自動非表示にし、常時表示の設定やカスタムショートカット（既定 Alt+0）での表示切り替え、フォーカス解除時の自動非表示に対応しました。",
+      "デスクトップ版プラグインの AI 生成リクエストを選択中のローカル ACP エージェントへルーティングできるようにし、設定ヒントとプラグイン開発ドキュメントを更新しました。",
+      "メンバー管理でオーナーが一般メンバーアカウントを完全に削除できるようになり、個人ワークスペースのデータ・共有設定・添付ファイルも自動削除されます。",
+      "サイドバーの新規作成メニューに「ノートをインポート」のショートカットを追加しました。",
+      "大規模な Markdown テーブルを含むノートを開いた際にレイアウト計算がブロックされレンダラーが応答しなくなる問題を修正しました。@sivdead（#1005）に感謝します。",
+      "モバイル Web エディターのダークモードで本文テキストや UI コントロールのコントラストが低く読みにくい問題を修正しました。",
+      "折りたたみ時のアウトラインバーの当たり判定がコードブロックの操作ボタンと重なる問題を修正しました。",
+      "Windows・Linux デスクトップ版のアプリおよびトレイアイコンに macOS 用の余白が適用され小さく表示されていた問題を修正しました。",
+      "設定画面の外部コネクター管理 UI を改善し、編集関連の不足していた多言語文言を追加しました。",
+      "デモモードでの公開共有・公開ノートブック・テーブルフォーム公開を制限し、セルフホスト公開ページのフッター表記を明確化しました。"
     ]
   }
 }

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { globSync, readFileSync } from "node:fs";
-import { addTableField, createDefaultTableDocument, serializeTableDocument, updateTableCell } from "@edgeever/shared";
+import { createPosterDocument, serializePosterDocument, parsePosterDocument, markdownToDoc, addTableField, createDefaultTableDocument, serializeTableDocument, updateTableCell } from "@edgeever/shared";
 import {
   acquireMaintenanceLease,
   createMemoEditSession,
@@ -9,6 +9,7 @@ import {
   mergeMemosRecord,
   updateMemoRecord,
 } from "./index.ts";
+import { SharedTableMigration } from "./table-storage-migration.ts";
 
 const executionContext = {
   passThroughOnException() {},
@@ -110,6 +111,41 @@ describe("database write optimizations", () => {
     sqlite.close();
   });
 
+  test("persists a photo gallery and keeps it intact when merging with prose", async () => {
+    const { database, sqlite } = createDatabase();
+    try {
+      const seed = getSeedMemo(sqlite);
+      const actor = { actorType: "user", actorId: "user_owner" };
+      const addMemo = (id, markdown) => {
+        sqlite.query(
+          `INSERT INTO memos (id, workspace_id, notebook_id, title, excerpt, tags_json, created_by, updated_by)
+           VALUES (?, ?, ?, ?, '', '[]', 'user', 'user')`,
+        ).run(id, seed.workspace_id, seed.notebook_id, id);
+        sqlite.query(
+          `INSERT INTO memo_contents (memo_id, content_json, content_markdown, content_text, content_hash)
+           VALUES (?, ?, ?, '', ?)`,
+        ).run(id, JSON.stringify(markdownToDoc(markdown)), markdown, id);
+      };
+      addMemo("memo_photo_a", "![A](/api/v1/resources/res_a/blob)");
+      addMemo("memo_photo_b", "![B](/api/v1/resources/res_b/blob)");
+      addMemo("memo_photo_text", "Before\n\n![C](/api/v1/resources/res_c/blob)\n\nAfter");
+
+      const galleryMemo = await mergeMemosRecord(database, seed.workspace_id, { memoIds: ["memo_photo_b", "memo_photo_a"] }, actor, "owner");
+      expect(galleryMemo.contentJson.content.map((node) => node.type)).toEqual(["edgeeverImageGallery"]);
+      expect(galleryMemo.contentJson.content[0].content.map((node) => node.attrs.alt)).toEqual(["B", "A"]);
+      expect(galleryMemo.contentMarkdown).not.toContain("edgeever:merge-divider");
+
+      const mixed = await mergeMemosRecord(database, seed.workspace_id, { memoIds: [galleryMemo.id, "memo_photo_text"] }, actor, "owner");
+      expect(mixed.contentJson.content.map((node) => node.type)).toEqual([
+        "edgeeverImageGallery", "edgeeverMergeDivider", "paragraph", "image", "paragraph",
+      ]);
+      expect(mixed.contentJson.content[2].content[0].text).toBe("Before");
+      expect(mixed.contentJson.content[4].content[0].text).toBe("After");
+    } finally {
+      sqlite.close();
+    }
+  });
+
   test("reuses a matching live edit session without another insert", async () => {
     const { database, sqlite } = createDatabase();
     const memo = getSeedMemo(sqlite);
@@ -135,6 +171,26 @@ describe("database write optimizations", () => {
     expect(second).toEqual(first);
     expect(sqlite.query("SELECT COUNT(*) AS count FROM memo_edit_sessions").get().count).toBe(countAfterFirst);
     sqlite.close();
+  });
+
+  test("persists literal tilde ranges through Markdown and JSON updates (#698)", async () => {
+    const { database, sqlite } = createDatabase();
+    try {
+      const memo = getSeedMemo(sqlite);
+      const actor = { actorType: "user", actorId: "user_owner" };
+      const source = "成本 1~2~3 元，10~20, 30~40";
+      const first = await updateMemoRecord(database, memo.workspace_id, memo.id,
+        { contentMarkdown: source }, actor, "owner");
+      expect(first.memo.contentJson.content[0].content).toEqual([{ type: "text", text: source }]);
+      const second = await updateMemoRecord(database, memo.workspace_id, memo.id,
+        { contentJson: first.memo.contentJson }, actor, "owner");
+      const stored = sqlite.query("SELECT content_json, content_markdown FROM memo_contents WHERE memo_id = ?").get(memo.id);
+      expect(JSON.parse(stored.content_json)).toEqual(first.memo.contentJson);
+      expect(markdownToDoc(stored.content_markdown)).toEqual(first.memo.contentJson);
+      expect(second.memo.contentJson).toEqual(first.memo.contentJson);
+    } finally {
+      sqlite.close();
+    }
   });
 
   test("returns an unchanged memo without revision, audit, or search writes", async () => {
@@ -211,6 +267,21 @@ describe("database write optimizations", () => {
     sqlite.close();
   });
 
+  test("protects new poster source from legacy contentJson edits and stale revisions", async () => {
+    const { database, sqlite } = createDatabase();
+    const memo = getSeedMemo(sqlite), actor = { actorType: "user", actorId: "user_owner" };
+    const first = await updateMemoRecord(database, memo.workspace_id, memo.id, { contentMarkdown: serializePosterDocument(createPosterDocument("Poster")) }, actor, "owner");
+    expect(parsePosterDocument(first.memo.contentMarkdown)).not.toBeNull();
+    const legacy = await updateMemoRecord(database, memo.workspace_id, memo.id, { contentJson: markdownToDoc("legacy editor changed preview") }, actor, "owner");
+    expect(legacy.error).toBe("poster_update_required");
+    const next = await updateMemoRecord(database, memo.workspace_id, memo.id, { expectedRevision: first.memo.revision, expectedContentHash: first.memo.contentHash, contentMarkdown: serializePosterDocument(createPosterDocument("New design")) }, actor, "owner");
+    expect(parsePosterDocument(next.memo.contentMarkdown).elements[1].text).toBe("New design");
+    const stale = await updateMemoRecord(database, memo.workspace_id, memo.id, { expectedRevision: first.memo.revision, expectedContentHash: first.memo.contentHash, contentMarkdown: first.memo.contentMarkdown }, actor, "owner");
+    expect(stale.error).toBeTruthy();
+    expect(parsePosterDocument(sqlite.query("SELECT content_markdown FROM memo_contents WHERE memo_id = ?").get(memo.id).content_markdown).elements[1].text).toBe("New design");
+    sqlite.close();
+  });
+
   test("allows only one live maintenance lease owner", async () => {
     const { database, sqlite } = createDatabase();
     const first = await acquireMaintenanceLease(database, "demo-reset-test", 60_000);
@@ -282,6 +353,67 @@ describe("database write optimizations", () => {
     const changesAfterRepair = sqlite.query("SELECT total_changes() AS count").get().count;
     expect((await request()).status).toBe(200);
     expect(sqlite.query("SELECT total_changes() AS count").get().count).toBe(changesAfterRepair);
+    sqlite.close();
+  });
+
+  test("reseeds the demo after a reset on shared table storage", async () => {
+    const { database, sqlite } = createDatabase();
+    const env = {
+      storage: { db: database, resources: { put: async () => {}, delete: async () => {} } },
+      EDGE_EVER_ALLOW_UNAUTHENTICATED: "true",
+      EDGE_EVER_DEMO_MODE: "true",
+    };
+    const request = (path, method = "GET") => fetchEdgeEverApp(
+      new Request(`https://notes.example.com/api/v1/${path}`, { method }), env, executionContext,
+    );
+    expect((await request("notebooks")).status).toBe(200);
+    const migration = new SharedTableMigration(database);
+    await migration.start();
+    while ((await migration.advance()).phase !== "ready") {}
+    await migration.activate();
+    expect((await request("demo/reset", "POST")).status).toBe(200);
+    const detail = await (await request("memos/memo_demo_table")).json();
+    expect(detail.memo.sharedTableRevision).toBe(1);
+    expect(detail.memo.tablePreview.recordCount).toBeGreaterThan(0);
+    sqlite.close();
+  });
+
+  test("resets note typography and body font fields on demo reset", async () => {
+    const { database, sqlite } = createDatabase();
+    sqlite.query(
+      `INSERT INTO users (
+         id, username, password_hash, display_name,
+         note_body_font, note_prose_font_size, note_prose_line_height,
+         note_prose_palette, note_prose_custom_css, note_prose_custom_colors
+       ) VALUES (
+         'user_demo_prose', 'admin', 'scrypt$placeholder', 'Demo',
+         'wenkai', 20, '2', 'violet', 'p { color: red; }', '{}'
+       )`,
+    ).run();
+    const env = {
+      storage: { db: database, resources: { put: async () => {}, delete: async () => {} } },
+      EDGE_EVER_ALLOW_UNAUTHENTICATED: "true",
+      EDGE_EVER_DEMO_MODE: "true",
+    };
+    const response = await fetchEdgeEverApp(
+      new Request("https://notes.example.com/api/v1/demo/reset", { method: "POST" }),
+      env,
+      executionContext,
+    );
+    expect(response.status).toBe(200);
+    const row = sqlite.query(
+      `SELECT note_body_font, note_prose_font_size, note_prose_line_height,
+              note_prose_palette, note_prose_custom_css, note_prose_custom_colors
+       FROM users WHERE id = 'user_demo_prose'`,
+    ).get();
+    expect(row).toEqual({
+      note_body_font: null,
+      note_prose_font_size: null,
+      note_prose_line_height: null,
+      note_prose_palette: null,
+      note_prose_custom_css: null,
+      note_prose_custom_colors: null,
+    });
     sqlite.close();
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { localizeMissingNotebookName, localizeUntitledMemoTitle, translateMobileText } from "./mobile-locale.tsx";
+import { formatMobileCopy, getMobileCatalog, localizeMissingNotebookName, localizeUntitledMemoTitle, toMobileSyncErrorSourceText, translateMobileText } from "./mobile-locale.tsx";
 
 describe("mobile locale translation", () => {
   test("keeps Chinese copy unchanged for the Chinese locale", () => {
@@ -25,16 +25,20 @@ describe("mobile locale translation", () => {
       "缺少笔记数据，无法打开富文本编辑器", "笔记加载失败", "进入编辑并聚焦标题", "编辑笔记标题",
       "更改笔记所属笔记本", "选择历史记录后可预览并恢复。", "当前无法读取附件。", "当前无法读取资源。",
       "请等待笔记同步完成。", "资源读取失败", "已取消下载", "当前设备无法打开系统分享面板",
+      "下载失败，请重试", "存储与缓存", "附件缓存", "清理附件缓存", "附件缓存已清理",
       "登录成功但服务端没有返回移动端会话。请确认服务端已更新到支持 App 登录的版本。",
     ];
-    // Japanese writes "unsaved" with the same characters as Chinese.
+    // Japanese and Traditional Chinese write some terms with the same characters as Simplified Chinese.
     const sameInJapanese = new Set(["未保存"]);
-    for (const locale of ["en-US", "ja", "pl"]) {
+    const sameInTraditionalChinese = new Set(["好的", "本地草稿"]);
+    for (const locale of ["en-US", "ja", "pl", "ru", "zh-TW", "es", "de", "fr"]) {
       const untranslated = copy.filter((value) => translateMobileText(value, locale) === value
-        && !(locale === "ja" && sameInJapanese.has(value)));
+        && !(locale === "ja" && sameInJapanese.has(value))
+        && !(locale === "zh-TW" && sameInTraditionalChinese.has(value)));
       expect({ locale, untranslated }).toEqual({ locale, untranslated: [] });
     }
     expect(translateMobileText("登录", "pl")).toBe("Zaloguj się");
+    expect(translateMobileText("登录", "zh-TW")).toBe("登入");
     expect(translateMobileText("确定", "zh-CN")).toBe("确定");
   });
 
@@ -100,6 +104,44 @@ describe("mobile locale translation", () => {
     expect(localizeMissingNotebookName("en-US")).toBe("Uncategorized");
     expect(localizeMissingNotebookName("ja")).toBe("未分類");
     expect(localizeMissingNotebookName("pl")).toBe("Nieprzypisane");
+    expect(localizeMissingNotebookName("ru")).toBe("Без блокнота");
+    expect(localizeMissingNotebookName("zh-TW")).toBe("未分類");
+    expect(localizeMissingNotebookName("es")).toBe("Sin clasificar");
+    expect(localizeMissingNotebookName("de")).toBe("Ohne Kategorie");
+    expect(localizeMissingNotebookName("fr")).toBe("Non classé");
     expect(localizeMissingNotebookName("zh-CN")).toBe("未分类");
+  });
+
+  test("translates accessibility label templates for every locale", () => {
+    expect(translateMobileText("编辑笔记标题：Plan", "pl")).toBe("Edytuj tytuł notatki: Plan");
+    expect(translateMobileText("新建标签 praca", "pl")).toBe("Utwórz tag praca");
+    expect(translateMobileText("标签 praca", "en-US")).toBe("Tag praca");
+    expect(translateMobileText("已缓存 12.4 MB（上限 500 MB）", "en-US")).toBe("Cached 12.4 MB (limit 500 MB)");
+    expect(translateMobileText("已缓存 12.4 MB（上限 500 MB）", "ja")).toBe("キャッシュ済み 12.4 MB（上限 500 MB）");
+    expect(translateMobileText("Ustawienia，发现新版本", "pl")).toBe("Ustawienia, dostępna aktualizacja");
+    expect(translateMobileText("新建标签 x", "ja")).toBe("タグ x を作成");
+  });
+
+  test("reads native copy from the shared catalog for every locale", () => {
+    expect(getMobileCatalog("pl").mobile.update.title).toBe("Aktualizacje aplikacji");
+    expect(getMobileCatalog("ja").mobile.update.title).toBe("アプリのアップデート");
+    expect(getMobileCatalog("en-US").mobile.update.title).toBe("App updates");
+    expect(getMobileCatalog("zh-CN").mobile.update.title).toBe("应用更新");
+    expect(getMobileCatalog("zh-TW").mobile.update.title).toBe("應用更新");
+    expect(getMobileCatalog("es").mobile.update.title).toBe("Actualizaciones de la app");
+    expect(getMobileCatalog("de").mobile.update.title).toBe("App-Updates");
+    expect(getMobileCatalog("fr").mobile.update.title).toBe("Mises à jour de l'application");
+    expect(formatMobileCopy(getMobileCatalog("pl").mobile.login.serverError, { status: 503 }))
+      .toBe("Instancja zwróciła błąd serwera (HTTP 503).");
+    expect(formatMobileCopy("{{known}} {{missing}}", { known: "a" })).toBe("a {{missing}}");
+  });
+
+  test("localizes the suspicious overwrite sync error the server reports in English", () => {
+    const source = toMobileSyncErrorSourceText("Save blocked because the title changed while most of the note content disappeared.");
+    expect(translateMobileText(source, "pl")).toStartWith("Zapis zablokowany");
+    expect(translateMobileText(source, "en-US")).toStartWith("Save blocked: the title changed");
+    expect(translateMobileText(source, "zh-CN")).toStartWith("已阻止保存");
+    expect(toMobileSyncErrorSourceText("Network request failed")).toBe("Network request failed");
+    expect(toMobileSyncErrorSourceText(null)).toBeNull();
   });
 });

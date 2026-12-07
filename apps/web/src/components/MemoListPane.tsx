@@ -11,9 +11,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { publishImageErrorMessage } from "@/lib/publish-image-host";
 import * as m from "motion/react-m";
 import {
   X,
@@ -22,11 +24,8 @@ import {
   Search,
   MoreHorizontal,
   Tag,
-  Paperclip,
   Trash2,
-  KeyRound,
   CheckSquare,
-  ArrowDownWideNarrow,
   LayoutList,
   List,
   FileText as FileIcon,
@@ -36,25 +35,25 @@ import {
   Folder,
   Merge,
   FilePlus2,
-  Compass,
-  Layers,
-  Settings,
   MoreVertical,
-  CheckCircle2,
   TagX,
   Image as ImageIcon,
   Share2,
+  Globe,
   FileDown,
   FileCode2,
   FileUp,
   Printer,
   Pencil,
   Copy,
+  CopyPlus,
+  ClipboardType,
 } from "lucide-react";
-import { WeChatIcon } from "./WeChatIcon";
+import { IconTooltip } from "./editor/EditorPaneChrome";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -65,11 +64,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { MemoCard } from "./MemoCard";
+import { preopenNotePrintWindow } from "@/lib/note-print-window";
+import { MemoNotebookSites } from "./MemoNotebookSites";
 import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
 import { WeChatCopyProgress } from "./WeChatCopyProgress";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
-import type { Notebook, MemoSummary } from "@edgeever/shared";
+import type { Notebook, MemoSummary, SharedWithMeMemoSummary, SharedWithMeNotebook } from "@edgeever/shared";
 import { toggleMobileMemoFilterMode } from "@edgeever/shared/mobile-ui";
 import type {
   MemoFilterMode,
@@ -81,7 +82,6 @@ import type {
   NotebookMoveOption,
 } from "@/lib/app-helpers";
 import { contentEnterMotion, paneEnterMotion } from "@/lib/motion";
-import type { SyncQueueSummary } from "@/lib/sync-queue";
 import { api } from "@/lib/api";
 import { isLocalMemoId } from "@/lib/local-mirror";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -91,6 +91,8 @@ import {
   getNotebookMoveOptions,
   resolveSelectionMoveTargetNotebookId,
   readMemoListDensityPreference,
+  readCompactMemoDescriptionPreference,
+  writeCompactMemoDescriptionPreference,
   writeMemoListDensityPreference,
 } from "@/lib/app-helpers";
 import {
@@ -348,20 +350,6 @@ const MobileSelectionActionBar = ({
   );
 };
 
-const CheckCircleCheck = ({ className }: { className?: string }) => (
-  <svg
-    className={cn("h-4 w-4 fill-current", className)}
-    viewBox="0 0 20 20"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      fillRule="evenodd"
-      d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-      clipRule="evenodd"
-    />
-  </svg>
-);
-
 export const MemoListPane = ({
   notebooks,
   notebook,
@@ -403,6 +391,7 @@ export const MemoListPane = ({
   onDeleteSelectedMemos,
   onEmptyTrash,
   onMerge,
+  onDuplicateMemo,
   onEnterSelectionMode,
   onClearSelection,
   onToggleMemo,
@@ -415,7 +404,6 @@ export const MemoListPane = ({
   onOpenTrash,
   onBackFromTrash,
   onClearTag,
-  onOpenSettings,
   onSyncMemos,
   onCreateMemo,
   onImportMarkdownFiles,
@@ -427,22 +415,27 @@ export const MemoListPane = ({
   setMobileMoveOpen,
   mobileMoreOpen,
   setMobileMoreOpen,
-  desktopFilterOpen,
   setDesktopFilterOpen,
-  desktopSortOpen,
   setDesktopSortOpen,
-  desktopActionsOpen,
   setDesktopActionsOpen,
   isLoading,
   isRefreshing,
   isError,
   onRetry,
   multiSelectKeyDown,
+  sharedNotebooks = [],
+  selectedSharedNotebookId = null,
+  onSelectSharedNotebook,
+  isOnline = true,
 }: {
   isLoading: boolean;
   isRefreshing: boolean;
   isError: boolean;
   multiSelectKeyDown: boolean;
+  sharedNotebooks?: SharedWithMeNotebook[];
+  selectedSharedNotebookId?: string | null;
+  onSelectSharedNotebook?: (notebookId: string | null) => void;
+  isOnline?: boolean;
   notebooks: Notebook[];
   notebook: Notebook | null;
   selectedTag: string | null;
@@ -474,6 +467,7 @@ export const MemoListPane = ({
   onDeleteMemo: (memoId: string) => void;
   onRestoreMemo: (memoId: string) => void;
   onTogglePinMemo: (memo: MemoSummary) => void;
+  onDuplicateMemo: (memo: MemoSummary) => void;
   onMoveMemo: (memoId: string, notebookId: string) => void;
   onRequestDocumentAction: (memoId: string, action: MemoDocumentAction, printWindow?: Window | null) => void;
   onCopyMemoToWeChat: (memoId: string) => Promise<MemoWeChatCopyResult>;
@@ -495,7 +489,6 @@ export const MemoListPane = ({
   onOpenTrash: () => void;
   onBackFromTrash: () => void;
   onClearTag: () => void;
-  onOpenSettings: () => void;
   onSyncMemos: () => void;
   onCreateMemo: () => void;
   onImportMarkdownFiles: (files: File[]) => void;
@@ -517,11 +510,24 @@ export const MemoListPane = ({
 }) => {
   const { t } = useTranslation();
   const [memoContextMenu, setMemoContextMenu] = useState<MemoContextMenuState | null>(null);
+  const contextShareMemoId = memoContextMenu?.memo.id;
+  const contextShareQuery = useQuery({
+    queryKey: ["memo-share", contextShareMemoId ?? ""],
+    queryFn: () => {
+      if (!contextShareMemoId) throw new Error("Memo share query requires a memo id");
+      return api.getMemoShare(contextShareMemoId);
+    },
+    enabled: Boolean(contextShareMemoId && !isLocalMemoId(contextShareMemoId) && view !== "shared"),
+    retry: false,
+    staleTime: 30_000,
+  });
   const [listDensity, setListDensity] = useState<MemoListDensity>(() => readMemoListDensityPreference());
+  const [showCompactDescription, setShowCompactDescription] = useState(readCompactMemoDescriptionPreference);
   const [lastSelectedMemoId, setLastSelectedMemoId] = useState<string | null>(null);
   const [moveTargetNotebookId, setMoveTargetNotebookId] = useState("");
   const [memoIdCopyNotice, setMemoIdCopyNotice] = useState<{ status: "copied" | "error"; id: string } | null>(null);
   const [wechatCopyNotice, setWechatCopyNotice] = useState<"copied" | "error" | null>(null);
+  const [wechatCopyError, setWechatCopyError] = useState<string | null>(null);
   const [wechatCopyPending, setWechatCopyPending] = useState(false);
   const wechatCopyPendingRef = useRef(false);
   const wechatCopyNoticeTimerRef = useRef<number | null>(null);
@@ -547,7 +553,6 @@ export const MemoListPane = ({
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const [listScrollElement, setListScrollElement] = useState<HTMLDivElement | null>(null);
   const [isDesktopList, setIsDesktopList] = useState(isDesktopViewport);
-  const moveTargetSelectRef = useRef<HTMLSelectElement | null>(null);
   const previousSelectionModeRef = useRef(selectionMode);
   const skipSelectedMemoAutoScrollRef = useRef(false);
   const setListScrollNode = useCallback((node: HTMLDivElement | null) => {
@@ -557,20 +562,39 @@ export const MemoListPane = ({
   const memoListVirtualizer = useVirtualizer({
     count: memos.length,
     getScrollElement: () => listScrollElement,
-    estimateSize: () => estimateMemoListItemSize(listDensity, isDesktopList),
+    estimateSize: () => estimateMemoListItemSize(listDensity, isDesktopList, showCompactDescription),
     overscan: MEMO_LIST_VIRTUAL_OVERSCAN,
     gap: isDesktopList ? 0 : MEMO_LIST_MOBILE_ITEM_GAP_PX,
     getItemKey: (index) => memos[index]?.id ?? index,
   });
 
-  const canEnterSelectionMode = visibleMemoIds.length > 0;
+  const canEnterSelectionMode = view !== "shared" && visibleMemoIds.length > 0;
   const selectedVisibleMemoCount = visibleMemoIds.filter((memoId) => selectedMemoIds.has(memoId)).length;
   const allVisibleMemosSelected = visibleMemoIds.length > 0 && selectedVisibleMemoCount === visibleMemoIds.length;
   const canToggleVisibleMemoSelection = visibleMemoIds.length > 0;
   const visibleSelectionToggleLabel = allVisibleMemosSelected ? t("memoList.selectedListNone") : t("memoList.selectedListAll");
 
-  const listTitle = view === "trash" ? t("memoList.trash") : selectedTag ? `#${selectedTag}` : notebook?.name ?? t("memoList.allMemos");
-  const listContextLabel = view === "trash" ? t("memoList.deletedMemos") : selectedTag ? t("memoList.tagFilter") : notebook ? t("memoList.currentNotebook") : t("memoList.allNotebooks");
+  const activeSharedNotebook = view === "shared" && selectedSharedNotebookId
+    ? sharedNotebooks.find((item) => item.id === selectedSharedNotebookId) ?? null
+    : null;
+  const listTitle = view === "shared"
+    ? activeSharedNotebook?.name ?? t("notebookPane.sharedWithMe")
+    : view === "trash"
+      ? t("memoList.trash")
+      : selectedTag
+        ? `#${selectedTag}`
+        : notebook?.name ?? t("memoList.allMemos");
+  const listContextLabel = view === "shared"
+    ? activeSharedNotebook
+      ? t("sharing.sharedWithMeOwner", { owner: activeSharedNotebook.owner.displayName || activeSharedNotebook.owner.username })
+      : t("sharing.internalReadOnlyBadge")
+    : view === "trash"
+      ? t("memoList.deletedMemos")
+      : selectedTag
+        ? t("memoList.tagFilter")
+        : notebook
+          ? t("memoList.currentNotebook")
+          : t("memoList.allNotebooks");
   const visibleCount = `${memos.length}${memos.length !== totalMemoCount ? ` / ${totalMemoCount}` : ""}`;
   const listCountLabel = view === "trash"
     ? t("memoList.deletedCount", { count: visibleCount })
@@ -611,12 +635,11 @@ export const MemoListPane = ({
           ? t("workspace.selection.updatingPin")
           : selectionPinLabel;
   const selectionToggleTitle = canToggleVisibleMemoSelection ? visibleSelectionToggleLabel : t("memoList.noSelectableInList");
-  const moveTargetTitle =
-    view === "trash" ? t("workspace.selection.trashCannotMove") : notebooks.length === 0 ? t("workspace.selection.noMovableNotebook") : isMoving ? t("workspace.selection.moving") : t("memoList.moveToNotebook");
   const searchActive = Boolean(search.trim());
   const hasListConstraint = searchActive || filterMode !== "all" || Boolean(selectedTag);
   const activeFilterLabel = filterOptions.find((option) => option.value === filterMode)?.label ?? t("options.memoFilter.all");
   const activeSortLabel = memoSortOptions.find((option) => option.value === sortMode)?.label ?? t("options.memoSort.updatedDesc");
+  const activeListDensityLabel = listDensity === "compact" ? t("memoList.compactList") : t("memoList.previewList");
   const syncMemosTitle = !canSyncMemos
     ? t("memoList.manualSyncOffline")
     : isSyncingMemos
@@ -657,7 +680,7 @@ export const MemoListPane = ({
     }
 
     const { memo } = memoContextMenu;
-    const printWindow = action === "export-pdf" ? window.open("about:blank", "_blank") : undefined;
+    const printWindow = action === "export-pdf" ? preopenNotePrintWindow() : undefined;
     setMemoContextMenu(null);
     onRequestDocumentAction(memo.id, action, printWindow);
   };
@@ -673,22 +696,24 @@ export const MemoListPane = ({
 
   const handleCopyContextMemoToWeChat = async () => {
     const memo = memoContextMenu?.memo;
-    if (!memo || memo.diagramKind || memo.structuredTable || memo.infographic || wechatCopyPendingRef.current) return;
+    if (!memo || memo.diagramKind || memo.structuredTable || memo.infographic || memo.poster || memo.whiteboard || wechatCopyPendingRef.current) return;
     setMemoContextMenu(null);
     wechatCopyPendingRef.current = true;
     if (wechatCopyNoticeTimerRef.current !== null) {
       window.clearTimeout(wechatCopyNoticeTimerRef.current);
     }
     setWechatCopyNotice(null);
+    setWechatCopyError(null);
     setWechatCopyPending(true);
     try {
       const result = await onCopyMemoToWeChat(memo.id);
       if (result === "editor") return;
       setWechatCopyNotice(result);
       wechatCopyNoticeTimerRef.current = window.setTimeout(() => setWechatCopyNotice(null), result === "copied" ? 2200 : 2600);
-    } catch {
+    } catch (error) {
+      setWechatCopyError(publishImageErrorMessage(error));
       setWechatCopyNotice("error");
-      wechatCopyNoticeTimerRef.current = window.setTimeout(() => setWechatCopyNotice(null), 2600);
+      wechatCopyNoticeTimerRef.current = window.setTimeout(() => setWechatCopyNotice(null), 8000);
     } finally {
       wechatCopyPendingRef.current = false;
       setWechatCopyPending(false);
@@ -736,7 +761,7 @@ export const MemoListPane = ({
 
   useEffect(() => {
     memoListVirtualizer.measure();
-  }, [isDesktopList, listDensity, memoListVirtualizer]);
+  }, [isDesktopList, listDensity, showCompactDescription, memoListVirtualizer]);
 
   useEffect(() => {
     if (!hasMoreMemos || isLoadingMoreMemos) {
@@ -911,15 +936,7 @@ export const MemoListPane = ({
   };
 
   const openMemoContextMenuAt = (memo: MemoSummary, clientX: number, clientY: number) => {
-    const menuWidth = 224;
-    // Keep enough room for the full action list. Radix can still adjust the
-    // final position, but this prevents the initial placement from starting
-    // below the viewport on short or zoomed desktop viewports.
-    const menuHeight = view === "trash" ? 216 : 392;
-    const x = Math.min(clientX, Math.max(12, window.innerWidth - menuWidth - 12));
-    const y = Math.min(clientY, Math.max(12, window.innerHeight - menuHeight - 12));
-
-    setMemoContextMenu({ memo, x, y });
+    setMemoContextMenu({ memo, x: clientX, y: clientY });
   };
 
   const handleOpenMemoContextMenu = (memo: MemoSummary, event: MouseEvent<HTMLElement>) => {
@@ -939,7 +956,7 @@ export const MemoListPane = ({
     setMemoContextMenu(null);
   };
 
-  const handleOpenSelectionKeyboardContextMenu = (memo: MemoSummary, target: HTMLElement) => {
+  const handleOpenSelectionKeyboardContextMenu = (memo: MemoSummary) => {
     if (!isDesktopViewport()) {
       return;
     }
@@ -995,29 +1012,14 @@ export const MemoListPane = ({
     onFilterModeChange(value);
   };
 
+  const handleCompactDescriptionChange = (show: boolean) => {
+    setShowCompactDescription(show);
+    writeCompactMemoDescriptionPreference(show);
+  };
+
   const handleListDensityChange = (value: MemoListDensity) => {
     setListDensity(value);
     writeMemoListDensityPreference(value);
-  };
-
-  const handleMoveTargetSelectKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.currentTarget.blur();
-      listRootRef.current?.focus();
-      return;
-    }
-
-    if (event.key !== "Enter") {
-      return;
-    }
-
-    if (selectedMemoIds.size === 0 || !moveTargetNotebookId || isMoving || view === "trash") {
-      return;
-    }
-
-    event.preventDefault();
-    onMoveSelectedMemos(moveTargetNotebookId);
   };
 
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1182,13 +1184,13 @@ export const MemoListPane = ({
         {!mobileSearchActive && (
           <div className="mb-3 flex items-center justify-between gap-3 lg:hidden">
             <div className="flex min-w-0 items-center gap-2">
-              {(view === "trash" || selectedTag) && (
+              {(view === "trash" || view === "shared" || selectedTag) && (
                 <button
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
                   type="button"
                   title={t("notebookPane.backToList")}
                   aria-label={t("notebookPane.backToList")}
-                  onClick={view === "trash" ? onBackFromTrash : onClearTag}
+                  onClick={view === "trash" || view === "shared" ? onBackFromTrash : onClearTag}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -1224,14 +1226,14 @@ export const MemoListPane = ({
         )}
 
         <div className="mb-3 hidden min-w-0 lg:flex items-start gap-1">
-          {(view === "trash" || selectedTag) && (
+          {(view === "trash" || view === "shared" || selectedTag) && (
             <Button
               className="-ml-2 mt-0.5 shrink-0"
               size="icon"
               variant="ghost"
               title={t("notebookPane.backToList")}
               aria-label={t("notebookPane.backToList")}
-              onClick={view === "trash" ? onBackFromTrash : onClearTag}
+              onClick={view === "trash" || view === "shared" ? onBackFromTrash : onClearTag}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -1347,8 +1349,8 @@ export const MemoListPane = ({
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="text-xs">{listDensity === "compact" ? t("memoList.compactList") : t("memoList.previewList")}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-40 border border-slate-200 bg-card py-1 shadow-md">
+                <DropdownMenuSubTrigger className="text-xs">{t("memoList.viewTitle", { label: activeListDensityLabel })}</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44 border border-slate-200 bg-card py-1 shadow-md">
                   <DropdownMenuItem
                     className={cn("text-xs", listDensity === "preview" && "bg-slate-100 text-slate-900")}
                     onClick={() => handleListDensityChange("preview")}
@@ -1365,6 +1367,15 @@ export const MemoListPane = ({
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              {listDensity === "compact" && (
+                <DropdownMenuCheckboxItem
+                  className="text-xs"
+                  checked={showCompactDescription}
+                  onCheckedChange={handleCompactDescriptionChange}
+                >
+                  {t("memoList.showDescription")}
+                </DropdownMenuCheckboxItem>
+              )}
               <DropdownMenuItem
                 className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
                 disabled={!canSyncMemos || isSyncingMemos}
@@ -1373,35 +1384,18 @@ export const MemoListPane = ({
                 <RefreshCw className={cn("h-4 w-4 text-slate-500", isSyncingMemos && "animate-spin")} />
                 {syncMemosTitle}
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
-                onClick={onOpenTags}
-              >
-                <Tag className="h-4 w-4 text-slate-500" />
-                {t("memoList.tags")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
-                onClick={onOpenAssets}
-              >
-                <Paperclip className="h-4 w-4 text-slate-500" />
-                {t("memoList.assets")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
-                onClick={view === "trash" ? onEmptyTrash : onOpenTrash}
-              >
-                <Trash2 className="h-4 w-4 text-rose-700" />
-                {view === "trash" ? t("memoList.emptyTrash") : t("memoList.trash")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
-                onClick={onOpenSettings}
-              >
-                <KeyRound className="h-4 w-4 text-slate-500" />
-                MCP Token
-              </DropdownMenuItem>
+              {view === "trash" && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+                    onClick={onEmptyTrash}
+                  >
+                    <Trash2 className="h-4 w-4 text-rose-700" />
+                    {t("memoList.emptyTrash")}
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="flex shrink-0 items-center gap-2 lg:hidden">
@@ -1460,13 +1454,48 @@ export const MemoListPane = ({
             </button>
           </m.div>
         )}
+        {view === "shared" && sharedNotebooks.length > 0 && onSelectSharedNotebook ? (
+          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => onSelectSharedNotebook(null)}
+              className={cn(
+                "shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                selectedSharedNotebookId === null
+                  ? "border-slate-800 bg-slate-800 text-white"
+                  : "border-slate-200 bg-card text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+              )}
+            >
+              {t("sharing.sharedWithMeNotebooksAll")}
+            </button>
+            {sharedNotebooks.map((nb) => (
+              <button
+                key={nb.id}
+                type="button"
+                onClick={() => onSelectSharedNotebook(nb.id)}
+                className={cn(
+                  "shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                  selectedSharedNotebookId === nb.id
+                    ? "border-slate-800 bg-slate-800 text-white"
+                    : "border-slate-200 bg-card text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+                )}
+              >
+                {nb.name} · {nb.owner.displayName || nb.owner.username}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </header>
 
       <div
         ref={setListScrollNode}
         className="relative min-h-0 flex-1 overflow-y-auto p-3 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:px-2 lg:py-2 lg:pb-3 lg:[scrollbar-gutter:stable_both-edges]"
       >
-        {isLoading || (isRefreshing && memos.length === 0) ? (
+        {view === "shared" && !isOnline ? (
+          <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-4 py-9 text-center text-xs leading-5 text-amber-900">
+            {t("sharing.sharedWithMeOffline")}
+          </div>
+        ) : isLoading || (isRefreshing && memos.length === 0) ? (
           <div className="px-2 py-4 text-sm text-slate-500">{t("memoList.fetchingLatest")}</div>
         ) : isError && memos.length === 0 ? (
           <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-4 py-9 text-center">
@@ -1482,16 +1511,18 @@ export const MemoListPane = ({
         ) : memos.length === 0 ? (
           <div className="rounded-md border border-dashed border-slate-300 bg-card px-4 py-9 text-center">
             <div className="text-sm font-semibold text-slate-800">
-              {memos.length === 0 ? (view === "trash" ? t("memoList.trashEmptyTitle") : t("memoList.emptyTitle")) : t("memoList.noFilteredTitle")}
+              {memos.length === 0 ? (view === "trash" ? t("memoList.trashEmptyTitle") : view === "shared" ? t("notebookPane.sharedWithMe") : t("memoList.emptyTitle")) : t("memoList.noFilteredTitle")}
             </div>
             <div className="mx-auto mt-2 max-w-[260px] text-xs leading-5 text-slate-500">
               {memos.length === 0
                 ? view === "trash"
                   ? t("memoList.trashEmptyDescription")
-                  : t("memoList.emptyDescription")
+                  : view === "shared"
+                    ? t("sharing.sharedWithMeEmpty")
+                    : t("memoList.emptyDescription")
                 : t("memoList.noFilteredDescription")}
             </div>
-            {memos.length === 0 && canCreateMemo && view !== "trash" && (
+            {memos.length === 0 && canCreateMemo && view !== "trash" && view !== "shared" && (
               <Button className="mt-4 justify-center" size="sm" variant="solid" onClick={() => onCreateMemo()} disabled={isCreating}>
                 <FilePlus2 className="h-4 w-4" />
                 {t("memoList.newMemo")}
@@ -1522,8 +1553,15 @@ export const MemoListPane = ({
                       dragMemoIds={selectedMemoIds.has(memo.id) ? Array.from(selectedMemoIds) : [memo.id]}
                       isLast={virtualRow.index === memos.length - 1}
                       isTrashView={view === "trash"}
+                      readOnlyShared={view === "shared"}
+                      sharedOwnerLabel={
+                        view === "shared" && "owner" in memo
+                          ? ((memo as SharedWithMeMemoSummary).owner.displayName || (memo as SharedWithMeMemoSummary).owner.username)
+                          : null
+                      }
                       selectionMode={selectionMode}
                       listDensity={listDensity}
+                      showCompactDescription={showCompactDescription}
                       sortMode={view === "trash" ? "updated-desc" : sortMode}
                       multiSelectKeyDown={multiSelectKeyDown}
                       onOpen={() => onOpenMemo(memo.id)}
@@ -1532,7 +1570,7 @@ export const MemoListPane = ({
                       onDelete={() => onDeleteMemo(memo.id)}
                       onOpenContextMenu={(event) => handleOpenMemoContextMenu(memo, event)}
                       onOpenSelectionContextMenu={(event) => handleOpenSelectionContextMenu(memo, event)}
-                      onOpenSelectionKeyboardContextMenu={(target) => handleOpenSelectionKeyboardContextMenu(memo, target)}
+                      onOpenSelectionKeyboardContextMenu={() => handleOpenSelectionKeyboardContextMenu(memo)}
                       onOpenKeyboardContextMenu={(target) => handleOpenMemoKeyboardContextMenu(memo, target)}
                       onToggle={(event) => handleToggleMemo(memo.id, event)}
                     />
@@ -1555,12 +1593,18 @@ export const MemoListPane = ({
         <div style={{ position: "fixed", left: memoContextMenu.x, top: memoContextMenu.y, zIndex: 100 }}>
           <DropdownMenu modal={false} open={true} onOpenChange={(open) => { if (!open) setMemoContextMenu(null); }}>
             <DropdownMenuTrigger asChild>
-              <span className="sr-only" />
+              <span className="block h-0 w-0" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
+              // A side anchor lets Radix shift the full menu vertically using
+              // its measured height, even when neither side of the click fits.
+              side="right"
+              sideOffset={0}
               align="start"
+              sticky="always"
+              collisionPadding={12}
               onCloseAutoFocus={(event) => event.preventDefault()}
-              className="max-h-[calc(100dvh-1.5rem)] w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto bg-card border border-slate-200 rounded-md py-1 shadow-md duration-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+              className="max-h-[min(calc(100dvh-1.5rem),var(--radix-dropdown-menu-content-available-height))] w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto bg-card border border-slate-200 rounded-md py-1 shadow-md duration-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
               data-memo-actions-menu
             >
               <DropdownMenuItem
@@ -1643,7 +1687,7 @@ export const MemoListPane = ({
                       <Folder className="h-4 w-4" />
                       <span className="min-w-0 flex-1 truncate">{t("memoList.moveToNotebook")}</span>
                     </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="max-h-64 w-56 overflow-y-auto">
+                    <DropdownMenuSubContent collisionPadding={12} sticky="always" className="max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto">
                       {moveNotebookOptions.map((option) => (
                         <DropdownMenuItem
                           key={option.id}
@@ -1665,23 +1709,44 @@ export const MemoListPane = ({
                       ))}
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
+                  {canCreateMemo && view !== "trash" && (
+                    <DropdownMenuItem
+                      className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+                      disabled={isLocalMemoId(memoContextMenu.memo.id)}
+                      onClick={() => {
+                        const { memo } = memoContextMenu;
+                        setMemoContextMenu(null);
+                        onDuplicateMemo(memo);
+                      }}
+                    >
+                      <CopyPlus className="h-4 w-4 text-slate-500" />
+                      {t("editor.duplicate")}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator className="my-1 h-px bg-slate-100" />
                   <DropdownMenuItem
                     className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
                     disabled={isLocalMemoId(memoContextMenu.memo.id)}
                     onClick={() => requestContextDocumentAction("share")}
                   >
-                    <Share2 className="h-4 w-4 text-slate-500" />
-                    {t(isLocalMemoId(memoContextMenu.memo.id) ? "sharing.afterSync" : "sharing.action")}
+                    {contextShareQuery.data?.share ? <Globe className="h-4 w-4 text-slate-950" /> : <Share2 className="h-4 w-4 text-slate-500" />}
+                    {t(isLocalMemoId(memoContextMenu.memo.id) ? "sharing.afterSync" : contextShareQuery.data?.share ? "sharing.manage" : "sharing.action")}
                   </DropdownMenuItem>
-                  {!memoContextMenu.memo.diagramKind && !memoContextMenu.memo.structuredTable && !memoContextMenu.memo.infographic && (
-                    <DropdownMenuItem
-                      className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
-                      onClick={() => void handleCopyContextMemoToWeChat()}
+                  {!isLocalMemoId(memoContextMenu.memo.id) && <MemoNotebookSites key={memoContextMenu.memo.id} memoId={memoContextMenu.memo.id} presentation="menu" />}
+                  {!memoContextMenu.memo.diagramKind && !memoContextMenu.memo.structuredTable && !memoContextMenu.memo.infographic && !memoContextMenu.memo.poster && !memoContextMenu.memo.whiteboard && (
+                    <IconTooltip
+                      side="right"
+                      contentClassName="z-[110] max-w-xs whitespace-normal"
+                      label={t("editor.copyToWeChatTooltip")}
                     >
-                      <WeChatIcon className="h-4 w-4 text-slate-500" />
-                      {t("editor.copyToWeChat")}
-                    </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+                        onClick={() => void handleCopyContextMemoToWeChat()}
+                      >
+                        <ClipboardType className="h-4 w-4 text-slate-500" />
+                        {t("editor.copyToWeChat")}
+                      </DropdownMenuItem>
+                    </IconTooltip>
                   )}
                   <DropdownMenuItem
                     className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
@@ -1748,7 +1813,7 @@ export const MemoListPane = ({
 
       {wechatCopyNotice && (
         <ClipboardCopyNotice status={wechatCopyNotice}>
-          {t(wechatCopyNotice === "copied" ? "editor.copiedToWeChat" : "editor.copyToWeChatFailed")}
+          {wechatCopyNotice === "error" && wechatCopyError ? wechatCopyError : t(wechatCopyNotice === "copied" ? "editor.copiedToWeChatNotice" : "editor.copyToWeChatFailed")}
         </ClipboardCopyNotice>
       )}
 
@@ -1771,6 +1836,8 @@ export const MemoListPane = ({
             canSelectMemos={canEnterSelectionMode}
             isSelectionMode={selectionMode}
             listDescription={listCountLabel}
+            showCompactDescription={showCompactDescription}
+            onCompactDescriptionChange={handleCompactDescriptionChange}
             listDensity={listDensity}
             listTitle={listTitle}
             sortMode={sortMode}
@@ -1787,10 +1854,6 @@ export const MemoListPane = ({
             onOpenAssets={() => {
               setMobileListActionsOpen(false);
               onOpenAssets();
-            }}
-            onOpenSettings={() => {
-              setMobileListActionsOpen(false);
-              onOpenSettings();
             }}
             onOpenTags={() => {
               setMobileListActionsOpen(false);

@@ -7,24 +7,72 @@ struct EditingMemoRoute: Identifiable, Hashable {
     let initialFocus: MemoEditInitialFocus
 }
 
+private struct ShareImageMemoRoute: Hashable {
+    let memoId: String
+}
+
+private struct SelectionSharePayload: Identifiable {
+    let id = UUID()
+    let message: String
+    let url: URL
+}
+
+/// Keep each create editor's input fixed until its save and cover dismissal finish.
+struct MemoCreatePresentation {
+    struct Request: Identifiable {
+        let id = UUID()
+        let seed: CreateMemoSeed?
+        let sharedImages: [ShareHandoffStore.SharedImage]
+
+        init(seed: CreateMemoSeed?, sharedImages: [ShareHandoffStore.SharedImage] = []) {
+            self.seed = seed
+            self.sharedImages = sharedImages
+        }
+    }
+
+    private(set) var current: Request?
+    private(set) var pending: [Request] = []
+    var shouldFinishForIncomingShare: Bool { !pending.isEmpty }
+
+    /// Returns true only when a new cover can be presented immediately.
+    mutating func open(_ request: Request) -> Bool {
+        guard current == nil else {
+            pending.append(request)
+            return false
+        }
+        current = request
+        return true
+    }
+
+    /// Called by fullScreenCover's onDismiss, after the old editor has gone away.
+    mutating func didDismiss() -> Bool {
+        current = pending.isEmpty ? nil : pending.removeFirst()
+        return current != nil
+    }
+}
+
 struct WorkspaceView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store = WorkspaceStore()
     @State private var path = NavigationPath()
     @State private var showSettings = false
     @State private var showNewNote = false
-    @State private var createSeed: CreateMemoSeed?
-    @State private var createSharedImages: [ShareHandoffStore.SharedImage] = []
+    @State private var createPresentation = MemoCreatePresentation()
     @State private var showCreateChoice = false
     @State private var showTemplatePicker = false
     @State private var createLongPressConsumed = false
     @State private var showMoveSheet = false
     @State private var showSelectionMore = false
+    @State private var pendingMemoShare: MemoSummary?
+    @State private var pendingImageShareMemoId: String?
+    @State private var selectionSharePayload: SelectionSharePayload?
     @State private var conflictItem: OutboxItem?
     /// Edit is presented from the workspace root — more reliable than cover on a pushed detail page.
     @State private var editingMemo: EditingMemoRoute?
     @State private var incomingClipURL: URL?
     @State private var isImportingShare = false
+    @State private var isImportingWeChat = false
     @State private var shareImportAlert: ShareImportAlert?
 
     /// Android SafeAreaView edges=[top,left,right] — bottom chrome owns home indicator.
@@ -73,38 +121,29 @@ struct WorkspaceView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .navigationBarHidden(true)
             .navigationDestination(for: String.self) { memoId in
-                MemoDetailView(memoId: memoId) { editId, initialFocus in
-                    // 1) Show edit cover over detail.
-                    editingMemo = EditingMemoRoute(id: editId, initialFocus: initialFocus)
-                    // 2) After the cover is up, silently drop detail so the underlay is the list.
-                    //    Dismissing edit then reveals list only — no detail flash.
-                    DispatchQueue.main.async {
-                        var t = Transaction()
-                        t.disablesAnimations = true
-                        withTransaction(t) {
-                            path = NavigationPath()
-                        }
-                    }
-                }
+                memoDetail(for: memoId)
+            }
+            .navigationDestination(for: ShareImageMemoRoute.self) { route in
+                memoDetail(for: route.memoId, shareImage: true)
             }
             // Android CreateMemoModal is fullScreen — not a half sheet / Form.
-            .fullScreenCover(isPresented: $showNewNote) {
+            .fullScreenCover(isPresented: $showNewNote, onDismiss: {
+                showNewNote = createPresentation.didDismiss()
+                store.reload(env: env)
+                consumeWeChatArchive()
+            }) {
                 MemoEditView(
                     mode: .create(
                         notebookId: store.selectedNotebookId ?? store.notebooks.first?.id ?? "",
-                        seed: createSeed
+                        seed: createPresentation.current?.seed
                     ),
-                    initialSharedImages: createSharedImages,
+                    initialSharedImages: createPresentation.current?.sharedImages ?? [],
+                    finishForIncomingShare: createPresentation.shouldFinishForIncomingShare,
                     onCreateFinished: { _ in
                         store.reload(env: env)
                     }
                 )
-                .onDisappear {
-                    createSeed = nil
-                    createSharedImages = []
-                    // Safety refresh if create finished without callback (e.g. swipe-dismiss empty).
-                    store.reload(env: env)
-                }
+                .id(createPresentation.current?.id)
             }
             .sheet(isPresented: $showCreateChoice) {
                 CreateChoiceSheet(
@@ -119,7 +158,7 @@ struct WorkspaceView: View {
                 }
             }
             // Edit cover on workspace root; underlay is list (detail popped once cover is presented).
-            .fullScreenCover(item: $editingMemo) { route in
+            .fullScreenCover(item: $editingMemo, onDismiss: consumeWeChatArchive) { route in
                 MemoEditView(
                     mode: .edit(memoId: route.id),
                     initialFocus: route.initialFocus,
@@ -165,10 +204,35 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showSelectionMore) {
-                SelectionMoreSheet(store: store)
-                    .presentationDetents([.height(290), .medium])
+            .sheet(isPresented: $showSelectionMore, onDismiss: {
+                if let memo = pendingMemoShare {
+                    pendingMemoShare = nil
+                    Task { await shareSelectedMemo(memo) }
+                    return
+                }
+                guard let memoId = pendingImageShareMemoId else { return }
+                pendingImageShareMemoId = nil
+                store.clearSelection()
+                path.append(ShareImageMemoRoute(memoId: memoId))
+            }) {
+                SelectionMoreSheet(
+                    store: store,
+                    onShare: { memo in pendingMemoShare = memo },
+                    onShareImage: { memo in pendingImageShareMemoId = memo.id }
+                )
+                    .presentationDetents([.height(390), .medium])
                     .presentationDragIndicator(.hidden)
+            }
+            .sheet(item: $selectionSharePayload) { payload in
+                ActivityShareView(items: [payload.message, payload.url]) { _, _, error in
+                    if let error {
+                        shareImportAlert = ShareImportAlert(
+                            title: env.preferences.t("分享失败", en: "Share failed", pl: "Udostępnianie nie powiodło się"),
+                            message: error.localizedDescription
+                        )
+                    }
+                    selectionSharePayload = nil
+                }
             }
             .sheet(item: $conflictItem) { item in
                 ConflictResolutionView(item: item) {
@@ -179,10 +243,18 @@ struct WorkspaceView: View {
             .onAppear {
                 store.reload(env: env)
                 consumeShare()
+                consumeWeChatArchive()
                 detectConflicts()
             }
             .onReceive(NotificationCenter.default.publisher(for: .edgeEverShareReceived)) { _ in
                 consumeShare()
+                consumeWeChatArchive()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { consumeWeChatArchive() }
+            }
+            .onChange(of: showSettings) { _, open in
+                if !open { consumeWeChatArchive() }
             }
             .onChange(of: env.session.session?.token) { _, _ in
                 store.reload(env: env)
@@ -191,6 +263,7 @@ struct WorkspaceView: View {
                 // Refresh list when a background/bootstrap sync finishes.
                 if wasSyncing && !isSyncing {
                     store.reload(env: env)
+                    consumeWeChatArchive()
                 }
             }
             // Android invalidates the memo list on each bootstrap batch so the UI
@@ -210,17 +283,17 @@ struct WorkspaceView: View {
                 detectConflicts()
             }
             .overlay {
-                if isImportingShare {
+                if isImportingShare || isImportingWeChat {
                     ZStack {
                         Color.black.opacity(0.34).ignoresSafeArea()
                         VStack(spacing: 12) {
                             ProgressView()
                                 .controlSize(.large)
                                 .tint(AppTheme.accent)
-                            Text(env.preferences.t("正在剪藏文章", en: "Clipping article", ja: "記事を取り込んでいます", pl: "Przechwytywanie artykułu"))
+                            Text(shareProgressTitle)
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(AppTheme.title)
-                            Text(env.preferences.t("正在提取标题、正文和图片链接…", en: "Extracting the title, body, and image links…", ja: "タイトル、本文、画像リンクを抽出しています…", pl: "Wyodrębnianie tytułu, treści i linków do obrazów…"))
+                            Text(shareProgressDescription)
                                 .font(.system(size: 13))
                                 .foregroundStyle(AppTheme.secondary)
                                 .multilineTextAlignment(.center)
@@ -241,6 +314,12 @@ struct WorkspaceView: View {
                         }
                     }
                     .accessibilityIdentifier("shareImportOverlay")
+                }
+            }
+            .onChange(of: shareImportAlert?.id) { _, id in
+                if id == nil {
+                    consumeShare()
+                    consumeWeChatArchive()
                 }
             }
             .alert(item: $shareImportAlert) { alert in
@@ -419,7 +498,7 @@ struct WorkspaceView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(AppTheme.accent)
+                .background(AppTheme.accentAction)
                 .clipShape(Capsule())
 
                 Text(env.preferences.t("\(store.totalCount) 条结果", en: "\(store.totalCount) results", pl: "Wyniki: \(store.totalCount)"))
@@ -563,7 +642,7 @@ struct WorkspaceView: View {
                         .frame(width: createSize, height: createSize)
                         .background(canCreate ? AppTheme.accentAction : AppTheme.disabledFill)
                         .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                        .overlay(Circle().stroke(AppTheme.card, lineWidth: 3))
                         .shadow(
                             color: AppTheme.fabShadow.opacity(canCreate ? 0.28 : 0),
                             radius: 6,
@@ -618,7 +697,7 @@ struct WorkspaceView: View {
             VStack(spacing: 4) {
                 Image(systemName: systemImage)
                     .font(.system(size: 20, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? AppTheme.accentAction : AppTheme.secondary)
+                    .foregroundStyle(active ? AppTheme.accent : AppTheme.secondary)
                 Text(label)
                     .font(AppTheme.bottomNavFont)
                     .foregroundStyle(active ? AppTheme.title : AppTheme.secondary)
@@ -627,13 +706,45 @@ struct WorkspaceView: View {
             .overlay(alignment: .top) {
                 if active {
                     Capsule()
-                        .fill(AppTheme.accentAction)
+                        .fill(AppTheme.accent)
                         .frame(width: 20, height: 3)
                 }
             }
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
+    }
+
+    private func memoDetail(for memoId: String, shareImage: Bool = false) -> some View {
+        MemoDetailView(memoId: memoId, initialShareImage: shareImage) { editId, initialFocus in
+            editingMemo = EditingMemoRoute(id: editId, initialFocus: initialFocus)
+            // Keep the list under the editor so dismissing it does not flash the detail page.
+            DispatchQueue.main.async {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    path = NavigationPath()
+                }
+            }
+        }
+    }
+
+    private func shareSelectedMemo(_ memo: MemoSummary) async {
+        do {
+            let share = try await env.session.client.createMemoShare(memoId: memo.id)
+            let base = env.session.session?.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
+            guard let url = URL(string: "\(base)/share/\(share.token)") else { return }
+            let title = memo.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayTitle = title?.isEmpty == false
+                ? title!
+                : env.preferences.t("无标题笔记", en: "Untitled note", pl: "Notatka bez tytułu")
+            selectionSharePayload = SelectionSharePayload(message: "\(displayTitle)\n\(url.absoluteString)", url: url)
+        } catch {
+            shareImportAlert = ShareImportAlert(
+                title: env.preferences.t("分享失败", en: "Share failed", pl: "Udostępnianie nie powiodło się"),
+                message: error.localizedDescription
+            )
+        }
     }
 
     private var selectionBar: some View {
@@ -715,9 +826,9 @@ struct WorkspaceView: View {
         sharedImages: [ShareHandoffStore.SharedImage] = []
     ) {
         guard !store.notebooks.isEmpty else { return }
-        createSeed = seed
-        createSharedImages = sharedImages
-        showNewNote = true
+        if createPresentation.open(.init(seed: seed, sharedImages: sharedImages)) {
+            showNewNote = true
+        }
     }
 
     private func openCreateFromTemplate() {
@@ -725,7 +836,88 @@ struct WorkspaceView: View {
         showTemplatePicker = true
     }
 
+    private var shareProgressTitle: String {
+        isImportingWeChat
+            ? env.preferences.t("正在导入微信聊天记录", en: "Importing WeChat chat", ja: "WeChat のチャットを取り込んでいます", pl: "Importowanie czatu WeChat")
+            : env.preferences.t("正在剪藏文章", en: "Clipping article", ja: "記事を取り込んでいます", pl: "Przechwytywanie artykułu")
+    }
+
+    private var shareProgressDescription: String {
+        isImportingWeChat
+            ? env.preferences.t("正在保存消息和附件…", en: "Saving messages and attachments…", ja: "メッセージと添付ファイルを保存しています…", pl: "Zapisywanie wiadomości i załączników…")
+            : env.preferences.t("正在提取标题、正文和图片链接…", en: "Extracting the title, body, and image links…", ja: "タイトル、本文、画像リンクを抽出しています…", pl: "Wyodrębnianie tytułu, treści i linków do obrazów…")
+    }
+
+    private func consumeWeChatArchive() {
+        guard scenePhase == .active, !isImportingWeChat, !isImportingShare, shareImportAlert == nil,
+              !showSettings, !showNewNote, editingMemo == nil,
+              let scope = env.session.dataScope, let session = env.session.session,
+              let baseURL = try? EdgeEverURLNormalizer.normalizeInstanceURL(session.baseUrl),
+              let notebook = store.activeNotebook ?? store.notebooks.first(where: { $0.slug == "inbox" }) ?? store.notebooks.first,
+              let directory = WeChatShareInbox.sharedDirectory, let item = WeChatShareInbox.next(in: directory)
+        else { return }
+        isImportingWeChat = true
+        // Pin this import to the instance and account that accepted it.
+        let client = APIClient(baseURL: baseURL, token: session.token)
+        Task {
+            var archive: WeChatChatArchive?
+            var succeeded = false
+            defer {
+                if let archive { try? FileManager.default.removeItem(at: archive.temporaryDirectory) }
+                try? FileManager.default.removeItem(at: item.directory)
+                isImportingWeChat = false
+                if succeeded {
+                    consumeShare()
+                    consumeWeChatArchive()
+                }
+            }
+            do {
+                guard let formatter = Bundle.main.url(forResource: "wechat-chat-transcript", withExtension: "cjs") else {
+                    throw WeChatArchiveError.invalidArchive
+                }
+                let prepared = try await Task.detached(priority: .userInitiated) {
+                    try WeChatChatArchive.prepare(item.archiveURL, formatterURL: formatter)
+                }.value
+                archive = prepared
+                guard env.session.dataScope == scope else { return }
+                // Release the original before making server writes. An interrupted
+                // upload must not be replayed as a second note after relaunch.
+                try FileManager.default.removeItem(at: item.directory)
+                let memo = try await WeChatChatImport.save(prepared, notebookID: notebook.id, client: client)
+                try? env.mirror.upsertMemo(scope: scope, memo: memo)
+                guard env.session.dataScope == scope else { return }
+                store.clearSelection()
+                store.reload(env: env)
+                path = NavigationPath()
+                path.append(memo.id)
+                succeeded = true
+            } catch {
+                guard env.session.dataScope == scope else { return }
+                shareImportAlert = ShareImportAlert(
+                    title: env.preferences.t("无法导入微信聊天记录", en: "Could not import the WeChat chat", ja: "WeChat のチャットを取り込めませんでした", pl: "Nie udało się zaimportować czatu WeChat"),
+                    message: weChatImportErrorMessage(error, prepared: archive != nil)
+                )
+            }
+        }
+    }
+
+    private func weChatImportErrorMessage(_ error: Error, prepared: Bool) -> String {
+        switch error as? WeChatArchiveError {
+        case .insufficientSpace:
+            return env.preferences.t("手机存储空间不足。请释放一些空间，然后从微信重新分享。", en: "Free up storage on your iPhone, then share the chat again.", ja: "iPhone の空き容量を増やしてから、チャットを再共有してください。", pl: "Zwolnij miejsce na iPhonie, a następnie udostępnij czat ponownie.")
+        case .expansionLimit:
+            return env.preferences.t("解压后的聊天记录超过 256 MB。请分批从微信分享。", en: "The extracted chat exceeds 256 MB. Share it in smaller batches.", ja: "展開後のチャットが 256 MB を超えています。分割して共有してください。", pl: "Rozpakowany czat przekracza 256 MB. Udostępnij go w mniejszych partiach.")
+        case .incompleteMemo:
+            return env.preferences.t("导入中断，可能留下了一条未完成的笔记。", en: "The import was interrupted and may have left an incomplete note.", ja: "取り込みが中断され、不完全なノートが残っている可能性があります。", pl: "Import został przerwany i mógł pozostawić niekompletną notatkę.")
+        default:
+            return prepared
+                ? env.preferences.t("请检查网络连接，然后从微信重新分享。", en: "Check your connection and share the chat from WeChat again.", ja: "ネットワーク接続を確認し、WeChat から再共有してください。", pl: "Sprawdź połączenie, a następnie udostępnij czat ponownie z WeChat.")
+                : env.preferences.t("无法读取聊天压缩包。请从微信重新分享聊天记录。", en: "Could not read the chat archive. Share the chat from WeChat again.", ja: "チャットのアーカイブを読み込めませんでした。WeChat から再共有してください。", pl: "Nie udało się odczytać archiwum czatu. Udostępnij czat ponownie z WeChat.")
+        }
+    }
+
     private func consumeShare() {
+        guard !isImportingWeChat else { return }
         let payloads = env.shareHandoff.consumePending()
         guard !payloads.isEmpty else { return }
         let sharedImages = env.shareHandoff.sharedImages(from: payloads)
@@ -868,6 +1060,15 @@ struct SelectionMoreSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: WorkspaceStore
+    let onShare: (MemoSummary) -> Void
+    let onShareImage: (MemoSummary) -> Void
+
+    private var shareableMemo: MemoSummary? {
+        guard store.selectedMemoIds.count == 1,
+              let memo = store.memos.first(where: { store.selectedMemoIds.contains($0.id) }),
+              !memo.isDeleted else { return nil }
+        return memo
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -922,6 +1123,26 @@ struct SelectionMoreSheet: View {
                 let target = store.nextSelectionPinValue
                 dismiss()
                 Task { await store.pinSelection(env: env, isPinned: target) }
+            }
+
+            selectionAction(
+                icon: "square.and.arrow.up",
+                label: env.preferences.t("分享笔记", en: "Share note", pl: "Udostępnij notatkę"),
+                disabled: shareableMemo == nil
+            ) {
+                guard let memo = shareableMemo else { return }
+                dismiss()
+                onShare(memo)
+            }
+
+            selectionAction(
+                icon: "photo",
+                label: env.preferences.t("分享为图片", en: "Share as image", pl: "Udostępnij jako obraz"),
+                disabled: shareableMemo == nil
+            ) {
+                guard let memo = shareableMemo else { return }
+                onShareImage(memo)
+                dismiss()
             }
 
             selectionAction(
